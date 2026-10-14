@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+*.egg-info/
+.DS_Store
+node_modules/
+# Regenerable HTML mirror of docs.peppol.eu (see docs/specs/VERSIONS.md)
+docs/specs/pint-ae/site/
+# Extracted from resources.zip; keep the extracted tree, not the archive
+docs/specs/pint-ae/resources.zip
