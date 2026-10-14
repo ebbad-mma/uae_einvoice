@@ -35,6 +35,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Settings warn when Accounts Settings > Round Tax Amount Row-wise is on (it makes VAT exceed the 0.02 tolerance on invoices with many small lines).
 - Transaction types other than Export are blocked with a clear message until they are built and tested.
 
+- Licensing: the app is GPL-3 (`LICENSE`); the bundled Peppol PINT AE resources carry the Apache 2.0 licence text, and `NOTICE` credits OpenPeppol and the UAE Peppol Authority with version and source.
+
 ### Fixed
 - UOM codes were not seeded for UOMs created after install (v16) or by the v15 setup wizard (`db_insert`).
 - App scaffold (`uae_einvoice`) for Frappe/ERPNext v15 and v16, installable on both.

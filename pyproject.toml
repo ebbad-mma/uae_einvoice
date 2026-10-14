@@ -4,6 +4,7 @@ authors = [{ name = "Ebbad", email = "ebbadsiddique@gmail.com" }]
 description = "UAE e-invoicing (PINT AE, Peppol 5-corner model) for ERPNext"
 requires-python = ">=3.10"
 readme = "README.md"
+license = { file = "LICENSE" }
 dynamic = ["version"]
 dependencies = [
     # frappe and erpnext are installed and managed by bench.

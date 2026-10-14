@@ -51,4 +51,9 @@ uae_einvoice_asp_adapters = {"My ASP": "my_app.asp.MyASPAdapter"}
 
 ## Licence
 
-Proprietary. All rights reserved.
+This app is licensed under the GNU General Public License v3 (`LICENSE`).
+
+It bundles third-party resources under their own licences (details in `NOTICE`):
+
+- Peppol PINT AE Billing 1.0.4 code lists and Schematron, from OpenPeppol and the UAE Peppol Authority (https://docs.peppol.eu/poac/ae/pint-ae/), in `uae_einvoice/resources/pint_ae/`, under the Apache License 2.0 (`uae_einvoice/resources/pint_ae/LICENSE`).
+- OASIS UBL 2.1 schemas, in `uae_einvoice/resources/ubl21/`, under the OASIS copyright notice in each file.

@@ -3,7 +3,7 @@ app_title = "UAE E-Invoice"
 app_publisher = "Ebbad"
 app_description = "UAE e-invoicing (PINT AE, Peppol 5-corner model) for ERPNext"
 app_email = "ebbadsiddique@gmail.com"
-app_license = "Proprietary"
+app_license = "gpl-3.0"
 
 required_apps = ["erpnext"]
 
