@@ -35,3 +35,11 @@ class UAEEInvoiceLog(Document):
 			frappe.db.set_value(
 				"Sales Invoice", self.reference_name, "uae_einvoice_status", status, update_modified=False
 			)
+			# Refresh any open Sales Invoice form once the change is committed.
+			frappe.publish_realtime(
+				"uae_einvoice_status",
+				{"sales_invoice": self.reference_name, "status": status},
+				doctype="Sales Invoice",
+				docname=self.reference_name,
+				after_commit=True,
+			)

@@ -95,5 +95,7 @@ class UAEEInvoiceSettings(Document):
 
 @frappe.whitelist()
 def get_adapter_names():
-	frappe.only_for(("System Manager", "Accounts Manager", "E-Invoice Manager"))
+	from uae_einvoice.einvoice.api import require_manager
+
+	require_manager()
 	return sorted(available_adapters())

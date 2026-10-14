@@ -31,6 +31,11 @@ fixtures = [
 	{"dt": "Custom Field", "filters": [["module", "=", "UAE E-Invoice"]]},
 ]
 
+# Desk assets
+# -----------
+
+doctype_js = {"Sales Invoice": "public/js/sales_invoice.js"}
+
 # Document events
 # ---------------
 

@@ -21,6 +21,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Retries with exponential backoff for transient ASP errors; data errors and permanent ASP errors fail without retry; a lost job is re-enqueued after 15 minutes; an unexpected error fails the log and writes the Error Log.
 - Scheduler (every 5 minutes): retry due logs and poll Submitted logs; one bad log does not stop the rest.
 
+- Sales Invoice form: e-invoice status banner (type, ASP reference, retries, errors) with buttons View e-invoice XML (with validation result and download), Resend, Send e-invoice (for invoices submitted before enabling) and Open Log; refreshes live when the background job changes the status.
+- Log list indicators by status, standard filters on status, direction, company and document type; log form buttons View XML, Resend, Open document.
+- Resend and Send are limited to Accounts Manager, E-Invoice Manager and System Manager (checked on the server); View XML needs read permission on the invoice.
+
 ### Fixed
 - UOM codes were not seeded for UOMs created after install (v16) or by the v15 setup wizard (`db_insert`).
 - App scaffold (`uae_einvoice`) for Frappe/ERPNext v15 and v16, installable on both.

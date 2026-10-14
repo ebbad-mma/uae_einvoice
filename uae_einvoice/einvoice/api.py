@@ -1,0 +1,118 @@
+"""Whitelisted methods used by the Sales Invoice and log forms."""
+
+from __future__ import annotations
+
+import json
+
+import frappe
+from frappe import _
+
+from uae_einvoice.einvoice import jobs
+
+LOG = "UAE E-Invoice Log"
+MANAGER_ROLES = ("System Manager", "Accounts Manager", "E-Invoice Manager")
+# Resend is refused while a document is in flight or once it has been accepted.
+RESENDABLE = ("Failed", "Rejected")
+
+
+def require_manager():
+	"""Like frappe.only_for, which skips its check while tests run on v15 (not on v16);
+	this behaves the same on both versions and under test."""
+	if frappe.session.user != "Administrator" and not set(MANAGER_ROLES) & set(frappe.get_roles()):
+		raise frappe.PermissionError(_("Only an Accounts Manager or E-Invoice Manager can do this."))
+
+
+def _invoice(sales_invoice: str, ptype: str = "read"):
+	doc = frappe.get_doc("Sales Invoice", sales_invoice)
+	doc.check_permission(ptype)
+	return doc
+
+
+@frappe.whitelist()
+def get_status(sales_invoice: str) -> dict:
+	"""Everything the Sales Invoice form shows about the e-invoice."""
+	si = _invoice(sales_invoice)
+	info = {
+		"status": si.get("uae_einvoice_status"),
+		"type_code": si.get("uae_invoice_type_code"),
+		"type_reason": si.get("uae_invoice_type_reason"),
+		"uuid": si.get("uae_einvoice_uuid"),
+		"log": si.get("uae_einvoice_log"),
+		"can_resend": False,
+		"can_send": False,
+	}
+	is_manager = bool(set(MANAGER_ROLES) & set(frappe.get_roles()))
+	if si.uae_einvoice_log:
+		log = frappe.db.get_value(
+			LOG,
+			si.uae_einvoice_log,
+			[
+				"status",
+				"error_message",
+				"asp_status_message",
+				"asp_reference",
+				"retry_count",
+				"next_retry_at",
+				"xml_file",
+				"validation_passed",
+			],
+			as_dict=True,
+		)
+		info.update(log=si.uae_einvoice_log, **log)
+		info["has_xml"] = bool(log.xml_file)
+		info["can_resend"] = is_manager and log.status in RESENDABLE
+	elif si.docstatus == 1 and si.get("uae_einvoice_status") != "Not Applicable":
+		# Submitted before e-invoicing was enabled, or queueing failed.
+		info["can_send"] = is_manager and jobs.is_applicable(si)
+	return info
+
+
+@frappe.whitelist(methods=["POST"])
+def resend(sales_invoice: str) -> str:
+	"""Queue a failed or rejected e-invoice again (or send one that was never queued).
+	The UUID is kept (decision Q-2), so the ASP can recognise the resubmission."""
+	require_manager()
+	si = _invoice(sales_invoice)
+	if si.docstatus != 1:
+		frappe.throw(_("Only submitted invoices can be sent."))
+	if si.uae_einvoice_log:
+		log = frappe.get_doc(LOG, si.uae_einvoice_log)
+		if log.status not in RESENDABLE:
+			frappe.throw(
+				_("This e-invoice is {0}; only failed or rejected e-invoices can be resent.").format(
+					_(log.status)
+				)
+			)
+		log.set_status("Queued", retry_count=0, next_retry_at=None, error_message=None)
+		log.add_comment("Info", _("Resent by {0}").format(frappe.session.user))
+		jobs.enqueue(log.name)
+		return log.name
+	log_name = jobs.queue_invoice(si)
+	if not log_name:
+		frappe.throw(_("E-invoicing does not apply to this invoice (check Settings and the customer)."))
+	return log_name
+
+
+@frappe.whitelist()
+def get_xml(sales_invoice: str | None = None, log: str | None = None) -> dict:
+	"""The generated XML and validation report, for the View XML dialog."""
+	if log:
+		log_doc = frappe.get_doc(LOG, log)
+		log_doc.check_permission("read")
+	else:
+		si = _invoice(sales_invoice)
+		if not si.uae_einvoice_log:
+			frappe.throw(_("No e-invoice has been generated for this invoice yet."))
+		log_doc = frappe.get_doc(LOG, si.uae_einvoice_log)
+	if not log_doc.xml_file:
+		frappe.throw(_("No XML has been generated yet."))
+	file = frappe.get_doc("File", {"file_url": log_doc.xml_file, "attached_to_name": log_doc.name})
+	report = json.loads(log_doc.validation_report or "{}")
+	content = file.get_content()
+	return {
+		"xml": content.decode("utf-8") if isinstance(content, bytes) else content,
+		"file_url": log_doc.xml_file,
+		"file_name": file.file_name,
+		"validation": report,
+		"log": log_doc.name,
+	}

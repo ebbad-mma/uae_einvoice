@@ -7,3 +7,4 @@ node_modules/
 docs/specs/pint-ae/site/
 # Extracted from resources.zip; keep the extracted tree, not the archive
 docs/specs/pint-ae/resources.zip
+uae_einvoice/_live.py
