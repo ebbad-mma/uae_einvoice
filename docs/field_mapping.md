@@ -1,6 +1,6 @@
 # Field mapping: ERPNext to PINT AE
 
-Status: **draft for review**. No code has been written against this yet.
+Status: **approved 2026-10-14** with the decisions in section 16. Spec conflicts that need raising externally are tracked in [`spec_conflicts.md`](spec_conflicts.md).
 
 Sources, all listed with versions in [`specs/VERSIONS.md`](specs/VERSIONS.md):
 
@@ -44,7 +44,13 @@ Constraints from the Schematron:
 - `ibr-151-ae`: a 380/381 must have at least one line whose category is not E or O.
 - `ibr-122-ae`: in a 480/81, every tax category must be E, O or Z.
 
-**Proposed derivation (see Q-3):** use 480 if the seller has no TRN, or if every line is E or O. Otherwise use 380. A return copies the family of the invoice it reverses (380→381, 480→81). This is stored on the log so a credit note can look up its original's type.
+**Derivation (decided, Q-3):**
+
+- **380** if the seller is VAT-registered (`Co.tax_id` set and valid) and at least one line is S or Z. Lines with AE (reverse charge) or N also count, since a reverse-charge supply is a taxable supply and the spec's reverse-charge example is a 380. This is my reading of the decision; flag it if you disagree.
+- **480** if every line is E or O, or the seller has no TRN.
+- A return copies the family of the invoice it reverses (380→381, 480→81).
+
+The chosen code and the reason are stored on read-only fields on the Sales Invoice (`uae_invoice_type_code`, `uae_invoice_type_reason`). A manual override (`uae_invoice_type_override`) is allowed, but the overridden document still has to pass `ibr-151-ae`, `ibr-122-ae` and the rest of the validation before it is sent.
 
 ERPNext debit notes (`SI.is_debit_note = 1`) have no PINT AE Billing type code. See Q-13.
 
@@ -217,7 +223,9 @@ The regional field only exists when a company with country UAE was set up throug
 | Export, buyer has no Peppol ID | `9900000099` | MoF-G 10.4 #8 |
 | Deemed supply | `9900000097` | MoF-G 10.4 #2 (but see C-4) |
 
-**Units of measure** (IBT-130, UNECERec20). On v16, `UOM.common_code` exists, but ERPNext fills it from UN/CEFACT Rec 21 for packaging units. For example ERPNext ships `BX`, which is not in the PINT AE Rec 20 list; the list has `XBX`. On v15 the field does not exist. Proposal: CF `UOM.uae_unece_code` on both versions. On v16, fall back to `common_code` only when that value appears in `UNECERec20.gc`. Otherwise mapping fails with an error naming the UOM.
+**Units of measure** (IBT-130, UNECERec20). On v16, `UOM.common_code` exists, but ERPNext fills it from UN/CEFACT Rec 21 for packaging units. For example ERPNext ships `BX`, which is not in the PINT AE Rec 20 list; the list has `XBX`. On v15 the field does not exist.
+
+**Decided:** our own CF `UOM.uae_unece_code` on v15 and v16. `common_code` is never read. On install, the field is seeded for ERPNext's standard UOM names from a mapping kept in the app (for example Box → `XBX`, Nos → `H87`). Every seeded value is checked against `UNECERec20.gc` by a test. Sending is blocked with an error naming the UOM if a line's UOM has no code.
 
 ## 10. Invoice lines
 
@@ -283,15 +291,15 @@ TRN is **not** listed as a new field: Company, Customer and Supplier already hav
 | Doctype | Fields |
 |---|---|
 | Company | `uae_tin`, `uae_legal_reg_id`, `uae_legal_reg_type`, `uae_legal_reg_authority`, `uae_passport_country` |
-| Customer | `uae_peppol_endpoint`, `uae_peppol_scheme`, `uae_tin`, `uae_legal_reg_id`, `uae_legal_reg_type`, `uae_legal_reg_authority`, `uae_passport_country` |
+| Customer | `uae_einvoice_not_applicable`, `uae_peppol_endpoint`, `uae_peppol_scheme`, `uae_tin`, `uae_legal_reg_id`, `uae_legal_reg_type`, `uae_legal_reg_authority`, `uae_passport_country` |
 | Supplier | `uae_peppol_endpoint`, `uae_peppol_scheme`, `uae_tin` (inbound matching) |
-| Address | `uae_emirate` (only if we decide not to reuse the regional `emirate`, Q-17) |
+| Address | `uae_emirate` |
 | Item | `uae_item_type`, `uae_sac_code`, `uae_rcm_goods_type` |
 | Item Tax Template | `uae_vat_category`, `uae_exemption_reason_code`, `uae_exemption_reason` |
 | Sales Taxes and Charges Template | `uae_default_vat_category` |
 | UOM | `uae_unece_code` |
 | Mode of Payment | `uae_payment_means_code` |
-| Sales Invoice | 8 transaction-flag checks, `uae_einvoice_uuid` (RO), `uae_einvoice_status` (RO), `uae_vat_point_date`, `uae_billing_frequency`, `uae_beneficiary_id`, `uae_principal_trn`, `uae_customs_ref`, `uae_credit_reason` |
+| Sales Invoice | 8 transaction-flag checks, `uae_einvoice_uuid` (RO, no_copy), `uae_einvoice_status` (RO), `uae_invoice_type_code` (RO), `uae_invoice_type_reason` (RO), `uae_invoice_type_override`, `uae_vat_point_date`, `uae_billing_frequency`, `uae_beneficiary_id`, `uae_principal_trn`, `uae_customs_ref`, `uae_credit_reason` |
 
 ---
 
@@ -314,29 +322,37 @@ Each one has a matching reference example in the spec, which will become a golde
 
 ### Scenarios the spec covers that are not on your list
 
-| # | Scenario | Why it matters | In v1? |
+All 21 are in the test plan. The **Phase** column is the build order you set: **v1** tests are implemented in step 3. **Later** tests exist from step 3 as skipped tests with a reason, so they show up in every test run.
+
+| # | Scenario | Why it matters | Phase |
 |---|---|---|---|
-| 1 | **Commercial invoice (480) and commercial credit note (81)** | A different type code and different required fields (`ibr-136-ae`, `ibr-122-ae`). This covers exempt-only and out-of-scope invoices too | Yes (proposed) |
-| 2 | **Out of scope (category O)** | `aligned-ibrp-o-*` | Yes |
-| 3 | **Exports**, including the predefined endpoint 9900000099 | Flag 8, delivery address `ibr-152-ae` | Yes |
-| 4 | **Buyer not on e-invoicing** (predefined 9900000098) | `ibr-135-ae`. Very common during the 2026 to 2027 rollout | Yes |
-| 5 | **Seller without TRN (TIN only)** | `Seller-TIN-identifier.xml`, `ibr-148-ae`, `ibr-177-ae` | Yes |
-| 6 | **Document-level charges** (surcharges, import VAT paid by an agent) | MoF-G 12.2 #7, #8 | Q-10 |
-| 7 | **Volume-discount credit note** (reason VD, no preceding invoice) | `Volume-discount-credit-note.xml`, `ibr-055-ae` | Yes |
-| 8 | **Partial credit note** | MoF-G 12.2 #4 | Yes |
-| 9 | **Rounding adjustment** | MoF-G 12.2 #5, `ibr-co-16` | Yes |
-| 10 | **Advance payments / prepaid amount** | MoF-G 12.2 #9 versus Appendix 5 | Q-8 |
-| 11 | **Free zone** (flag 1, beneficiary) | `Supply involving free trade zone.xml`, `ibr-007-ae` | Yes (manual flag) |
-| 12 | **Deemed supply** (flag 2) | Predefined endpoint, no payment means or due date | Yes (manual flag) |
-| 13 | **Margin scheme** (flag 3, category N, VAT 0 displayed) | `ibr-116-ae`, `ibr-105-ae`, `ibr-108-ae`. ERPNext has no margin-scheme VAT logic | Propose v2 |
-| 14 | **Summary invoice** (flag 4, invoicing period required) | `ibr-138-ae` | Yes (manual flag + period) |
-| 15 | **Continuous supply** (flag 5, billing frequency) | `Continuous.supplies.xml` | Yes |
-| 16 | **Disclosed agent billing** (flag 6, principal TRN) | `ibr-137-ae`, `ibr-176-ae`; credit-note example too | Yes |
-| 17 | **E-commerce** (flag 7, delivery address required) | `ibr-142-ae` | Yes |
-| 18 | **Combined scenarios** (several flags on one invoice) | MoF-G 10.4 closing note | Yes, tested with 2 to 3 combinations |
-| 19 | **Item type with HS / SAC codes** | `ibr-184-189-ae` | Q-11 |
-| 20 | **Buyer identified by passport or Emirates ID** | `Buyer-PAS-identifier.xml`, `ibr-010/011-ae` | Yes |
-| 21 | **Self-billing** | Out of scope (your decision) | No |
+| 1 | **Commercial invoice (480) and commercial credit note (81)** | A different type code and different required fields (`ibr-136-ae`, `ibr-122-ae`). This covers exempt-only and out-of-scope invoices too | v1 |
+| 2 | **Out of scope (category O)** | `aligned-ibrp-o-*` | v1 (part of the 480 cases) |
+| 3 | **Exports**, including the predefined endpoint 9900000099 | Flag 8, delivery address `ibr-152-ae` | v1 |
+| 4 | **Buyer not on e-invoicing** (predefined 9900000098) | `ibr-135-ae`. Very common during the 2026 to 2027 rollout | v1 |
+| 5 | **Seller without TRN (TIN only)** | `Seller-TIN-identifier.xml`, `ibr-148-ae`, `ibr-177-ae` | Later |
+| 6 | **Document-level charges** (surcharges, import VAT paid by an agent) | MoF-G 12.2 #7, #8 | Later (v1 rejects non-VAT tax rows, and that rejection is tested) |
+| 7 | **Volume-discount credit note** (reason VD, no preceding invoice) | `Volume-discount-credit-note.xml`, `ibr-055-ae` | v1 |
+| 8 | **Partial credit note** | MoF-G 12.2 #4 | v1 (part of credit notes) |
+| 9 | **Rounding adjustment** and the 0.02 subtotal tolerance | MoF-G 12.2 #5, `ibr-co-16`, `aligned-ibrp-s-09` | v1 |
+| 10 | **Advance payments / prepaid amount** | MoF-G 12.2 #9 versus Appendix 5 | Later (v1 rejects allocated advances, and that rejection is tested) |
+| 11 | **Free zone** (flag 1, beneficiary) | `Supply involving free trade zone.xml`, `ibr-007-ae` | Later |
+| 12 | **Deemed supply** (flag 2) | Predefined endpoint, no payment means or due date | Later |
+| 13 | **Margin scheme** (flag 3, category N, VAT 0 displayed) | `ibr-116-ae`, `ibr-105-ae`, `ibr-108-ae`. ERPNext has no margin-scheme VAT logic | Later |
+| 14 | **Summary invoice** (flag 4, invoicing period required) | `ibr-138-ae` | Later |
+| 15 | **Continuous supply** (flag 5, billing frequency) | `Continuous.supplies.xml` | Later |
+| 16 | **Disclosed agent billing** (flag 6, principal TRN) | `ibr-137-ae`, `ibr-176-ae`; credit-note example too | Later |
+| 17 | **E-commerce** (flag 7, delivery address required) | `ibr-142-ae` | Later |
+| 18 | **Combined scenarios** (several flags on one invoice) | MoF-G 10.4 closing note | Later |
+| 19 | **Item type with HS / SAC codes** | `ibr-184-189-ae` | v1 for G + HS only. S/B wait for the SAC scheme version (Q-11) |
+| 20 | **Buyer identified by passport or Emirates ID** | `Buyer-PAS-identifier.xml`, `ibr-010/011-ae` | Later |
+| 21 | **Self-billing** | Out of scope | Not planned |
+
+Cross-cutting tests in v1:
+
+- Every code the mapper can emit (tax categories, type codes, units, payment means, credit reasons) is checked against the validator's own list, after the code lists are loaded and normalised to Latin characters (C-1).
+- Reverse-charge lines without a GTIN are blocked, and the error names the item.
+- A UOM without `uae_unece_code` is blocked, and the error names the UOM.
 
 ---
 
@@ -344,38 +360,43 @@ Each one has a matching reference example in the spec, which will become a golde
 
 | # | Problem | What I propose |
 |---|---|---|
-| C-1 | `Aligned-TaxCategoryCodes.gc` lists "Standard rate additional VAT" as **Greek capital Nu (U+039D)**, not Latin N. The Schematron (`ibr-139-ae`, `ibr-105-ae`, `ibr-116-ae`) and the `Margin scheme.xml` example use Latin `N`. | Emit Latin `N`. Do not load tax categories from that code-list file without normalising it. |
-| C-2 | BTAE-10 and BTAE-08 are defined as "expressed in AED" (semantic model, MoF-M T48, T49, MoF-G 12.2 #16). In `Exports.xml` (USD invoice) both are given in **USD**: `currencyID="USD"`, 248750. No Schematron rule checks the currency. | Q-5 |
-| C-3 | BTAE-20 is defined as "numeric with maximum 2 digits using a period as separator", but both USD examples contain `AED 913621.44`. | Q-6 |
-| C-4 | MoF-G 10.4 #2 says a deemed supply buyer endpoint is **always** `0235:9900000097`. The example `Deemed.supply.-.predefined.endpoint.xml` uses a real buyer endpoint `1012345678`. | Q-7 |
+| C-1 | `Aligned-TaxCategoryCodes.gc` lists "Standard rate additional VAT" as **Greek capital Nu (U+039D)**, not Latin N. The Schematron (`ibr-139-ae`, `ibr-105-ae`, `ibr-116-ae`) and the `Margin scheme.xml` example use Latin `N`. | Decided: code lists are normalised to Latin characters when loaded; a test checks every emitted code against the validator's list. |
+| C-2 | BTAE-10 and BTAE-08 are defined as "expressed in AED" (semantic model, MoF-M T48, T49, MoF-G 12.2 #16). In `Exports.xml` (USD invoice) both are given in **USD**: `currencyID="USD"`, 248750. No Schematron rule checks the currency. | Decided: AED (Q-5). Tracked in `spec_conflicts.md`. |
+| C-3 | BTAE-20 is defined as "numeric with maximum 2 digits using a period as separator", but both USD examples contain `AED 913621.44`. | Follow the definition (Q-6). Tracked in `spec_conflicts.md`. |
+| C-4 | MoF-G 10.4 #2 says a deemed supply buyer endpoint is **always** `0235:9900000097`. The example `Deemed.supply.-.predefined.endpoint.xml` uses a real buyer endpoint `1012345678`. | Follow MoF-G (Q-7). Tracked in `spec_conflicts.md`. |
 | C-5 | MoF-M section 4.2 (commercial invoice) does not list BTAE-08 / BTAE-10, but `ibr-194-ae` requires BTAE-10 on every line, and `ibr-104-ae` requires both for any non-E line. | Follow the Schematron: emit them on 480/81 too. |
 | C-6 | `ibr-187-ae` ("minimum number of digits should be 'X'") has the test `true()`, so it is a placeholder that never fires. | Ignore it; recheck on the next spec release. |
-| C-7 | MoF-G 5.2 #7 says the ASP generates the UUID, but PINT AE makes BTAE-07 1..1 in the document we send. | Q-2 |
+| C-7 | MoF-G 5.2 #7 says the ASP generates the UUID, but PINT AE makes BTAE-07 1..1 in the document we send. | Decided: we generate it (Q-2). Tracked in `spec_conflicts.md`. |
 | C-8 | Some rule texts are broader than their tests. Example: `ibr-177-ae` says "either IBT-032 or IBT-031 must be provided", but the test only fires for agent billing. | Validate exactly as the Schematron does; build the mapping to satisfy the stricter text where it is cheap to do so. |
 | C-9 | The guidelines file name says V1.0 / 23 Feb 2026, but the content is V1.1 / 01 June 2026. | Recorded in VERSIONS.md. |
 
 ---
 
-## 16. Questions
+## 16. Decisions (2026-10-14)
 
-Questions marked **(blocks step 3)** change the mapping code. The rest have a default I'll use unless you say otherwise.
+| Q | Decision |
+|---|---|
+| Q-1 TRN | Reuse the standard `tax_id` on Company, Customer and Supplier. No new TRN fields. Validate the format per `ibr-132-ae` (15 digits, starts with 1, ends with 03). |
+| Q-2 UUID | We generate a uuid4 once, when the invoice is first queued. It is stored on `SI.uae_einvoice_uuid` (read-only, no_copy) and reused on every retry, so resubmissions are idempotent. An adapter may map it to an ASP-specific ID. |
+| Q-3 380 vs 480 | Automatic, with a read-only code and reason and a validated manual override. Rule in section 1. |
+| Q-4 Transaction flags | Manual checkboxes on the Sales Invoice. "Export" is ticked automatically when the buyer country is not AE. No defaults from Customer. |
+| Q-5 Line amounts | AED, converted with `SI.conversion_rate`, inside a single function (`to_aed()`) so it is easy to change. BTAE-10 includes VAT. Logged in `spec_conflicts.md`. |
+| Q-6 BTAE-20 | Plain number with 2 decimals (`913621.44`), per the definition. |
+| Q-7 Deemed supply | Endpoint `0235:9900000097`, per MoF-G. |
+| Q-8 Advances | v1: POS payments go into IBT-113. Invoices with allocated advances are blocked with a clear message. |
+| Q-9 Document discount | One allowance per VAT category and rate (section 6). Only "Apply additional discount on: Net Total" is supported in v1; "Grand Total" is blocked. |
+| Q-10 Non-VAT tax rows | v1 blocks them. |
+| Q-11 Item type | BTAE-13 is emitted only when its required code is present. v1 emits `G` + HS from `Item.customs_tariff_number`. S and B wait until the SAC scheme version (BTAE-17-2) is known. |
+| Q-12 Payment means | Default UNCL4461 code and company bank account per company in Settings. |
+| Q-13 Debit notes | Out of scope; blocked with a message. |
+| Q-14 Tax-inclusive prices | Net prices from `net_rate`; no price discount detail on those lines. |
+| Q-15 Company currency | AED only; other companies get a settings error. |
+| Q-16 Margin scheme | Later. |
+| Q-17 Emirate | Own field `Address.uae_emirate` (AUH, DXB, ...), prefilled from the regional `emirate` field when it exists. A non-AE address with no state is **blocked** (no default was stated, so I chose not to invent a subdivision). |
+| Q-18 Consumers | Explicit Customer flag `uae_einvoice_not_applicable`. |
+| Q-19 RCM narrative | Generated into IBT-022 from the goods type. |
 
-- **Q-1 TRN field.** ERPNext already has `tax_id` on Company, Customer and Supplier. Reuse it as the TRN instead of adding new TRN custom fields? A duplicate field would drift. *Default: reuse `tax_id`.*
-- **Q-2 UUID (blocks step 3).** Should we generate BTAE-07 (uuid4, stored once on the invoice so resends keep it), or does your target ASP issue it? *Default: we generate it; an adapter may override it.*
-- **Q-3 380 vs 480 (blocks step 3).** Is this rule right: 480 if the company has no TRN or every line is E/O, otherwise 380? Alternatively, a manual "Commercial invoice" checkbox on the invoice.
-- **Q-4 Transaction flags.** Manual checkboxes on the Sales Invoice, with "Export" ticked automatically when the buyer country is not AE? Should any flag default from the Customer (for example free zone)?
-- **Q-5 BTAE-10 / BTAE-08 currency (blocks step 3).** AED as the definitions and MoF say, or document currency as the Exports example shows? *Default: AED.* Also, BTAE-10 includes VAT (example: 1000 + 50 = 1050). Confirm that you read it the same way.
-- **Q-6 BTAE-20 format.** `913621.44` (definition) or `AED 913621.44` (examples)? *Default: follow the definition.*
-- **Q-7 Deemed supply endpoint.** MoF-G says the buyer endpoint is always `0235:9900000097`; the PINT AE example uses the real buyer endpoint. *Default: follow MoF-G.*
-- **Q-8 Advances.** When a Sales Invoice has allocated advances, should they go into IBT-113 PrepaidAmount with a BillingReference to the advance invoice (MoF-G 12.2 #9)? Or should we follow Appendix 5 (the final invoice covers only the balance, PrepaidAmount blank)? In ERPNext an advance is a Payment Entry, not an invoice, so Appendix 5 needs a separate advance tax invoice. *Default: v1 puts POS payments in IBT-113 only, and rejects invoices with allocated advances with a clear message.*
-- **Q-9 Document discount.** Is the per-VAT-category allowance approach in section 6 OK? Should "Apply additional discount on Grand Total" be supported in v1? *Default: v1 supports "Net Total" only.*
-- **Q-10 Non-VAT tax rows** (freight and similar charges in `SI.taxes`). Map them to document-level charges with a VAT category set per account in Settings? *Default: v1 rejects them.*
-- **Q-11 Item type / HS / SAC.** Emit BTAE-13 only when the matching HS/SAC code is present? HS is optional for now (MoF-G 12.2 #28). For SAC, nothing in the spec says what the scheme version (BTAE-17-2) should be. Do you have that from an ASP?
-- **Q-12 Payment means for credit sales.** A default UNCL4461 code and bank account per company in Settings (for example 30 + IBAN)?
-- **Q-13 Debit notes** (`is_debit_note`). PINT AE Billing has no debit-note type. Issue them as 380 with a preceding-invoice reference, or keep them out of scope? *Default: out of scope; block with a message.*
-- **Q-14 Tax-inclusive prices** (`included_in_print_rate`). Emit net prices derived from `net_rate`? The price discount detail is lost on those lines. *Default: yes.*
-- **Q-15 Company currency.** Only support companies whose default currency is AED? *Default: yes; other companies get a settings error.*
-- **Q-16 Margin scheme.** Leave it for v2?
-- **Q-17 Emirate.** Reuse the ERPNext UAE regional `Address.emirate` field, or add our own `uae_emirate` so the app works without the regional setup? *Default: our own field, prefilled from `emirate` when that exists.* For a non-AE buyer address with no state (IBT-054 is 1..1), use the city as the subdivision, or block?
-- **Q-18 Consumers.** Sales to individuals who are not in business are out of scope (MoF-G 6.2). Handle this with a Customer-level "E-invoicing not applicable" flag, rather than inferring it from `customer_type = Individual`? *Default: explicit flag.*
-- **Q-19 RCM narrative.** MoF-G 10.5.1 needs a narrative giving the reverse-charge reason, but names no field. Put it in IBT-022 (invoice note), generated from the goods type? *Default: yes.*
+Other decisions from the review:
+
+- **Reverse-charge GTIN.** A reverse-charge line with no GTIN (scheme 0160) blocks sending, and the error names the item. A GTIN is never made up.
+- **VAT rounding.** VAT subtotals are built from line amounts and compared with ERPNext's VAT totals. If the difference exceeds 0.02, sending is blocked with an error showing both figures. The ERPNext setting that avoids this is documented in the user guide (step 4).
