@@ -152,6 +152,7 @@ def setup_world():
 	frappe.db.set_value("Currency", "USD", "enabled", 1)
 	settings = frappe.get_single("UAE E-Invoice Settings")
 	settings.asp_adapter = "Mock"
+	settings.enabled = 0  # tests that need the outbound flow enable it themselves
 	settings.set("companies", [{"company": COMPANY, "enabled": 1, "default_payment_means_code": "10"}])
 	settings.set("vat_accounts", [{"company": COMPANY, "account": VAT_ACCOUNT}])
 	settings.save()
@@ -242,7 +243,9 @@ def make_invoice(customer: str, lines: list[tuple], submit: bool = True, **value
 	)
 	for line in lines:
 		code, qty, rate, *rest = line
-		row = {"item_code": code, "qty": qty, "rate": rate}
+		# price_list_rate is always set, so a price ERPNext saved from an earlier invoice
+		# ("update price list rate") cannot leak into the test.
+		row = {"item_code": code, "qty": qty, "rate": rate, "price_list_rate": rate}
 		if rest and rest[0] is not None:
 			row["price_list_rate"] = rest[0]
 			row["discount_percentage"] = float(

@@ -152,8 +152,8 @@
       <cbc:BaseQuantity unitCode="H87">1</cbc:BaseQuantity>
       <cac:AllowanceCharge>
         <cbc:ChargeIndicator>false</cbc:ChargeIndicator>
-        <cbc:Amount currencyID="AED">60</cbc:Amount>
-        <cbc:BaseAmount currencyID="AED">100</cbc:BaseAmount>
+        <cbc:Amount currencyID="AED">0</cbc:Amount>
+        <cbc:BaseAmount currencyID="AED">40</cbc:BaseAmount>
       </cac:AllowanceCharge>
     </cac:Price>
     <cac:ItemPriceExtension>
@@ -186,8 +186,8 @@
       <cbc:BaseQuantity unitCode="H87">1</cbc:BaseQuantity>
       <cac:AllowanceCharge>
         <cbc:ChargeIndicator>false</cbc:ChargeIndicator>
-        <cbc:Amount currencyID="AED">87.5</cbc:Amount>
-        <cbc:BaseAmount currencyID="AED">100</cbc:BaseAmount>
+        <cbc:Amount currencyID="AED">0</cbc:Amount>
+        <cbc:BaseAmount currencyID="AED">12.5</cbc:BaseAmount>
       </cac:AllowanceCharge>
     </cac:Price>
     <cac:ItemPriceExtension>
