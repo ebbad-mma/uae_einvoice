@@ -1,0 +1,243 @@
+{
+ "actions": [],
+ "creation": "2026-10-14 12:00:00.000000",
+ "custom": 0,
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "enabled",
+  "environment",
+  "column_break_general",
+  "asp_adapter",
+  "mock_scenario",
+  "section_connection",
+  "base_url",
+  "client_id",
+  "username",
+  "timeout_seconds",
+  "column_break_connection",
+  "client_secret",
+  "api_key",
+  "password",
+  "adapter_options",
+  "section_retry",
+  "max_retries",
+  "retry_initial_delay_minutes",
+  "column_break_retry",
+  "retry_backoff_factor",
+  "retry_max_delay_minutes",
+  "section_inbound",
+  "pull_inbound",
+  "inbound_fallback_item",
+  "section_companies",
+  "companies",
+  "vat_accounts"
+ ],
+ "fields": [
+  {
+   "default": "0",
+   "description": "When enabled, submitting a Sales Invoice of an enabled company queues it for e-invoicing.",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Enabled"
+  },
+  {
+   "default": "Sandbox",
+   "fieldname": "environment",
+   "fieldtype": "Select",
+   "label": "Environment",
+   "options": "Sandbox\nProduction",
+   "reqd": 1
+  },
+  {
+   "fieldname": "column_break_general",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "Mock",
+   "description": "Adapters are registered by installed apps through the uae_einvoice_asp_adapters hook.",
+   "fieldname": "asp_adapter",
+   "fieldtype": "Autocomplete",
+   "label": "ASP Adapter",
+   "reqd": 1
+  },
+  {
+   "default": "Accept",
+   "depends_on": "eval:doc.asp_adapter==\"Mock\"",
+   "fieldname": "mock_scenario",
+   "fieldtype": "Select",
+   "label": "Mock Scenario",
+   "options": "Accept\nReject\nPending\nDelayed Accept\nTimeout\nFlaky\nAuth Error"
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "section_connection",
+   "fieldtype": "Section Break",
+   "label": "ASP Connection"
+  },
+  {
+   "fieldname": "base_url",
+   "fieldtype": "Data",
+   "label": "Base URL",
+   "options": "URL"
+  },
+  {
+   "fieldname": "client_id",
+   "fieldtype": "Data",
+   "label": "Client ID"
+  },
+  {
+   "fieldname": "username",
+   "fieldtype": "Data",
+   "label": "Username"
+  },
+  {
+   "default": "30",
+   "fieldname": "timeout_seconds",
+   "fieldtype": "Int",
+   "label": "Request Timeout (seconds)",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "column_break_connection",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "client_secret",
+   "fieldtype": "Password",
+   "label": "Client Secret"
+  },
+  {
+   "fieldname": "api_key",
+   "fieldtype": "Password",
+   "label": "API Key"
+  },
+  {
+   "fieldname": "password",
+   "fieldtype": "Password",
+   "label": "Password"
+  },
+  {
+   "description": "Non-secret, adapter-specific options. Never put credentials here; use the password fields.",
+   "fieldname": "adapter_options",
+   "fieldtype": "Code",
+   "label": "Adapter Options (JSON)",
+   "options": "JSON"
+  },
+  {
+   "fieldname": "section_retry",
+   "fieldtype": "Section Break",
+   "label": "Retry Policy"
+  },
+  {
+   "default": "5",
+   "fieldname": "max_retries",
+   "fieldtype": "Int",
+   "label": "Max Retries",
+   "non_negative": 1
+  },
+  {
+   "default": "5",
+   "fieldname": "retry_initial_delay_minutes",
+   "fieldtype": "Int",
+   "label": "First Retry After (minutes)",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "column_break_retry",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "2",
+   "description": "Each retry waits this many times longer than the previous one.",
+   "fieldname": "retry_backoff_factor",
+   "fieldtype": "Float",
+   "label": "Backoff Factor"
+  },
+  {
+   "default": "360",
+   "fieldname": "retry_max_delay_minutes",
+   "fieldtype": "Int",
+   "label": "Max Delay Between Retries (minutes)",
+   "non_negative": 1
+  },
+  {
+   "fieldname": "section_inbound",
+   "fieldtype": "Section Break",
+   "label": "Inbound"
+  },
+  {
+   "default": "0",
+   "fieldname": "pull_inbound",
+   "fieldtype": "Check",
+   "label": "Pull Inbound E-Invoices"
+  },
+  {
+   "description": "Used on draft Purchase Invoices when a supplier's line cannot be matched to an Item.",
+   "fieldname": "inbound_fallback_item",
+   "fieldtype": "Link",
+   "label": "Fallback Item for Unmatched Lines",
+   "options": "Item"
+  },
+  {
+   "fieldname": "section_companies",
+   "fieldtype": "Section Break",
+   "label": "Companies"
+  },
+  {
+   "description": "Only these companies send e-invoices. The seller TRN is the Company's Tax ID.",
+   "fieldname": "companies",
+   "fieldtype": "Table",
+   "label": "Companies",
+   "options": "UAE E-Invoice Company"
+  },
+  {
+   "fieldname": "vat_accounts",
+   "fieldtype": "Table",
+   "label": "VAT Accounts",
+   "options": "UAE E-Invoice VAT Account"
+  }
+ ],
+ "hide_toolbar": 0,
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-10-14 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "UAE E-Invoice",
+ "name": "UAE E-Invoice Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "Accounts Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "E-Invoice Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

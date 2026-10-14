@@ -1,0 +1,43 @@
+app_name = "uae_einvoice"
+app_title = "UAE E-Invoice"
+app_publisher = "Ebbad"
+app_description = "UAE e-invoicing (PINT AE, Peppol 5-corner model) for ERPNext"
+app_email = "ebbadsiddique@gmail.com"
+app_license = "Proprietary"
+
+required_apps = ["erpnext"]
+
+# Installation
+# ------------
+
+# after_install runs before fixtures are synced, so seeding uses after_sync
+# (runs after fixtures on install) and after_migrate (runs on every migrate).
+after_sync = "uae_einvoice.install.seed"
+after_migrate = "uae_einvoice.install.seed"
+
+# Fixtures
+# --------
+# Custom fields are owned by this app's module, so the filter picks up exactly ours.
+
+fixtures = [
+	{"dt": "Role", "filters": [["name", "in", ["E-Invoice Manager"]]]},
+	{"dt": "Custom Field", "filters": [["module", "=", "UAE E-Invoice"]]},
+]
+
+# Document events
+# ---------------
+
+doc_events = {
+	"Company": {"validate": "uae_einvoice.validators.validate_company"},
+	"Customer": {"validate": "uae_einvoice.validators.validate_party"},
+	"Supplier": {"validate": "uae_einvoice.validators.validate_party"},
+}
+
+# ASP adapters
+# ------------
+# Adapter name -> dotted path of a BaseASPAdapter subclass. Other apps can add
+# real ASP adapters by declaring the same hook in their own hooks.py.
+
+uae_einvoice_asp_adapters = {
+	"Mock": "uae_einvoice.asp.mock.MockASPAdapter",
+}

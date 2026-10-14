@@ -1,0 +1,49 @@
+# UAE E-Invoice
+
+A Frappe app that makes ERPNext compliant with the UAE e-invoicing mandate. It:
+
+- converts Sales Invoices and return Sales Invoices into PINT AE (UBL 2.1) XML
+- validates the XML before sending
+- sends it to an Accredited Service Provider (ASP) through a pluggable adapter
+- tracks the status of each document
+- turns inbound e-invoices into draft Purchase Invoices
+
+Supports Frappe/ERPNext v15 and v16. Status: under development (see `CHANGELOG.md`).
+
+## Documentation
+
+- `docs/field_mapping.md`: how each PINT AE field is filled from ERPNext, and the design decisions.
+- `docs/spec_conflicts.md`: inconsistencies in the published specs and how this app handles them.
+- `docs/specs/VERSIONS.md`: the exact spec versions this app is built against.
+
+## Development setup
+
+The app is developed against two benches, one per supported version:
+
+| Bench | Frappe / ERPNext | Python | Node | Web port |
+|---|---|---|---|---|
+| `~/projects/uae-v15` | version-15 | 3.12 | 18 | 8015 |
+| `~/projects/uae-v16` | version-16 | 3.14 | 24 | 8016 |
+
+In each bench, `apps/uae_einvoice` is a symlink to this repository, installed with `uv pip install -e`.
+
+Run the tests on a site of each bench:
+
+```bash
+bench --site <site> set-config allow_tests true
+bench --site <site> run-tests --app uae_einvoice
+```
+
+## ASP adapters
+
+Adapters subclass `uae_einvoice.asp.base.BaseASPAdapter` and are registered through the `uae_einvoice_asp_adapters` hook. Another app can add a real ASP by declaring, in its own `hooks.py`:
+
+```python
+uae_einvoice_asp_adapters = {"My ASP": "my_app.asp.MyASPAdapter"}
+```
+
+`MockASPAdapter` simulates acceptance, rejection, pending, timeouts and authentication errors, so the whole flow can be tested without an ASP.
+
+## Licence
+
+Proprietary. All rights reserved.

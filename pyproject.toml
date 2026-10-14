@@ -1,0 +1,32 @@
+[project]
+name = "uae_einvoice"
+authors = [{ name = "Ebbad", email = "ebbadsiddique@gmail.com" }]
+description = "UAE e-invoicing (PINT AE, Peppol 5-corner model) for ERPNext"
+requires-python = ">=3.10"
+readme = "README.md"
+dynamic = ["version"]
+dependencies = [
+    # frappe and erpnext are installed and managed by bench.
+    "lxml>=5.2",
+    # XSLT 2.0 processor for the PINT AE Schematron (lxml only does XSLT 1.0).
+    "saxonche>=12.5",
+]
+
+[build-system]
+requires = ["flit_core >=3.4,<4"]
+build-backend = "flit_core.buildapi"
+
+[tool.bench.frappe-dependencies]
+frappe = ">=15.0.0,<17.0.0"
+erpnext = ">=15.0.0,<17.0.0"
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["F", "E", "W", "I", "UP", "B"]
+ignore = ["E501", "W191"]
+
+[tool.ruff.format]
+indent-style = "tab"

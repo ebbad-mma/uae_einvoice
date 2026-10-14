@@ -1,0 +1,309 @@
+{
+ "actions": [],
+ "autoname": "format:UEI-{YYYY}-{#####}",
+ "creation": "2026-10-14 12:00:00.000000",
+ "custom": 0,
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "direction",
+  "status",
+  "document_type_code",
+  "column_break_main",
+  "reference_doctype",
+  "reference_name",
+  "company",
+  "uuid",
+  "section_asp",
+  "asp_adapter",
+  "environment",
+  "counterparty_endpoint",
+  "column_break_asp",
+  "asp_reference",
+  "asp_status_message",
+  "section_document",
+  "xml_file",
+  "xml_sha256",
+  "column_break_document",
+  "validation_passed",
+  "validation_report",
+  "section_errors",
+  "error_message",
+  "column_break_errors",
+  "retry_count",
+  "next_retry_at",
+  "section_timestamps",
+  "queued_at",
+  "validated_at",
+  "column_break_timestamps",
+  "submitted_at",
+  "last_status_at",
+  "completed_at"
+ ],
+ "fields": [
+  {
+   "default": "Outbound",
+   "fieldname": "direction",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Direction",
+   "options": "Outbound\nInbound",
+   "reqd": 1
+  },
+  {
+   "default": "Queued",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Status",
+   "options": "Queued\nValidated\nSubmitted\nAccepted\nRejected\nFailed",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "description": "380, 480, 381 or 81",
+   "fieldname": "document_type_code",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Document Type Code",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_main",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "reference_doctype",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Reference Document Type",
+   "mandatory_depends_on": "eval:doc.direction==\"Outbound\"",
+   "options": "DocType"
+  },
+  {
+   "fieldname": "reference_name",
+   "fieldtype": "Dynamic Link",
+   "in_list_view": 1,
+   "label": "Reference Document",
+   "mandatory_depends_on": "eval:doc.direction==\"Outbound\"",
+   "options": "reference_doctype",
+   "search_index": 1
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Company",
+   "options": "Company"
+  },
+  {
+   "fieldname": "uuid",
+   "fieldtype": "Data",
+   "label": "UUID (BTAE-07)",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "section_asp",
+   "fieldtype": "Section Break",
+   "label": "ASP"
+  },
+  {
+   "fieldname": "asp_adapter",
+   "fieldtype": "Data",
+   "label": "ASP Adapter",
+   "read_only": 1
+  },
+  {
+   "fieldname": "environment",
+   "fieldtype": "Data",
+   "label": "Environment",
+   "read_only": 1
+  },
+  {
+   "description": "Buyer endpoint for outbound, sender endpoint for inbound (scheme:id).",
+   "fieldname": "counterparty_endpoint",
+   "fieldtype": "Data",
+   "label": "Counterparty Endpoint",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_asp",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "asp_reference",
+   "fieldtype": "Data",
+   "label": "ASP Reference",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "asp_status_message",
+   "fieldtype": "Small Text",
+   "label": "ASP Status Message",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_document",
+   "fieldtype": "Section Break",
+   "label": "Document"
+  },
+  {
+   "fieldname": "xml_file",
+   "fieldtype": "Attach",
+   "label": "XML File",
+   "read_only": 1
+  },
+  {
+   "fieldname": "xml_sha256",
+   "fieldtype": "Data",
+   "label": "XML SHA-256",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_document",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "validation_passed",
+   "fieldtype": "Check",
+   "label": "Validation Passed",
+   "read_only": 1
+  },
+  {
+   "fieldname": "validation_report",
+   "fieldtype": "Code",
+   "label": "Validation Report",
+   "options": "JSON",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_errors",
+   "fieldtype": "Section Break",
+   "label": "Errors and Retries"
+  },
+  {
+   "fieldname": "error_message",
+   "fieldtype": "Long Text",
+   "label": "Error Message",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_errors",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "fieldname": "retry_count",
+   "fieldtype": "Int",
+   "label": "Retry Count",
+   "read_only": 1
+  },
+  {
+   "fieldname": "next_retry_at",
+   "fieldtype": "Datetime",
+   "label": "Next Retry At",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "section_timestamps",
+   "fieldtype": "Section Break",
+   "label": "Timestamps"
+  },
+  {
+   "fieldname": "queued_at",
+   "fieldtype": "Datetime",
+   "label": "Queued At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "validated_at",
+   "fieldtype": "Datetime",
+   "label": "Validated At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_timestamps",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "submitted_at",
+   "fieldtype": "Datetime",
+   "label": "Submitted At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_status_at",
+   "fieldtype": "Datetime",
+   "label": "Last Status At",
+   "read_only": 1
+  },
+  {
+   "description": "Set when the status becomes Accepted, Rejected or Failed.",
+   "fieldname": "completed_at",
+   "fieldtype": "Datetime",
+   "label": "Completed At",
+   "read_only": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-10-14 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "UAE E-Invoice",
+ "name": "UAE E-Invoice Log",
+ "naming_rule": "Expression",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Accounts Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "E-Invoice Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Accounts User"
+  }
+ ],
+ "row_format": "Dynamic",
+ "search_fields": "reference_name,asp_reference,uuid",
+ "show_title_field_in_link": 0,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "reference_name",
+ "track_changes": 0
+}

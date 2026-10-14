@@ -1,0 +1,12 @@
+[
+ {
+  "desk_access": 1,
+  "disabled": 0,
+  "doctype": "Role",
+  "is_custom": 0,
+  "modified": "2026-10-14 12:00:00.000000",
+  "name": "E-Invoice Manager",
+  "role_name": "E-Invoice Manager",
+  "two_factor_auth": 0
+ }
+]
