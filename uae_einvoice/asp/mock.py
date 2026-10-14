@@ -4,18 +4,20 @@ Behaviour is chosen with ``AdapterConfig.options``:
 
 - ``scenario``: default for every document. One of SCENARIOS below.
 - ``overrides``: ``{document_number: scenario}`` for per-invoice behaviour in tests.
-- ``polls_before_accept``: for "delayed_accept", how many get_status() calls stay Pending (default 2).
+- ``accept_after_seconds``: for "delayed_accept", how long after submission the document
+  stays Pending (default 60).
 - ``fail_attempts``: for "flaky", how many submit() calls time out before one succeeds (default 2).
 
-The outcome of "accept", "reject", "pending" and "delayed_accept" is encoded in the
-reference, so get_status() gives the same answer in any worker process. Poll and
-attempt counters, and the inbound queue, live in process memory, which is enough
-for tests but resets when a worker restarts.
+The outcome of "accept", "reject", "pending" and "delayed_accept" (including the
+submission time) is encoded in the reference, so get_status() gives the same answer in
+any worker process. The "flaky" attempt counter and the inbound queue live in process
+memory, which is enough for tests but resets when a worker restarts.
 """
 
 from __future__ import annotations
 
 import threading
+import time
 from datetime import datetime
 
 from uae_einvoice.asp.base import (
@@ -35,14 +37,13 @@ SCENARIOS = ("accept", "reject", "pending", "delayed_accept", "timeout", "flaky"
 MOCK_REJECTION = "[ibr-055-ae] Preceding invoice reference (IBG-03) is must when invoice type code (IBT-003) is 381 or 81 (simulated rejection)"
 
 _lock = threading.Lock()
-_state: dict = {"submissions": {}, "polls": {}, "attempts": {}, "inbound": {}, "acknowledged": set()}
+_state: dict = {"submissions": {}, "attempts": {}, "inbound": {}, "acknowledged": set()}
 
 
 def reset_mock_state() -> None:
 	"""Clear in-memory state. Call from test setUp."""
 	with _lock:
 		_state["submissions"].clear()
-		_state["polls"].clear()
 		_state["attempts"].clear()
 		_state["inbound"].clear()
 		_state["acknowledged"].clear()
@@ -97,6 +98,8 @@ class MockASPAdapter(BaseASPAdapter):
 			if existing:
 				return SubmitResult(reference=existing, raw={"duplicate": True})
 			reference = f"MOCK-{scenario.upper()}-{uuid}"
+			if scenario == "delayed_accept":
+				reference += f"-T{int(time.time())}"  # submission time, read by get_status()
 			_state["submissions"][uuid] = reference
 		return SubmitResult(reference=reference, raw={"duplicate": False, "scenario": scenario})
 
@@ -109,9 +112,10 @@ class MockASPAdapter(BaseASPAdapter):
 		if reference.startswith("MOCK-PENDING-"):
 			return StatusResult(reference, ASPStatus.PENDING)
 		if reference.startswith("MOCK-DELAYED_ACCEPT-"):
-			with _lock:
-				polls = _state["polls"][reference] = _state["polls"].get(reference, 0) + 1
-			if polls <= int((self.config.options or {}).get("polls_before_accept", 2)):
+			_, _, stamp = reference.rpartition("-T")
+			submitted_at = int(stamp) if stamp.isdigit() else 0  # references without a time: accept
+			delay = float((self.config.options or {}).get("accept_after_seconds", 60))
+			if time.time() < submitted_at + delay:
 				return StatusResult(reference, ASPStatus.PENDING)
 		return StatusResult(reference, ASPStatus.ACCEPTED)
 

@@ -39,6 +39,20 @@ doc_events = {
 	"Customer": {"validate": "uae_einvoice.validators.validate_party"},
 	"Supplier": {"validate": "uae_einvoice.validators.validate_party"},
 	"UOM": {"before_insert": "uae_einvoice.install.set_default_uom_code"},
+	# Only queues a background job; never blocks or fails the submission.
+	"Sales Invoice": {"on_submit": "uae_einvoice.einvoice.jobs.on_submit"},
+}
+
+# Scheduled jobs
+# --------------
+
+scheduler_events = {
+	"cron": {
+		"*/5 * * * *": [
+			"uae_einvoice.einvoice.jobs.retry_due",
+			"uae_einvoice.einvoice.jobs.poll_statuses",
+		],
+	},
 }
 
 # ASP adapters

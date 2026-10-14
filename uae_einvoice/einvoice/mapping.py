@@ -146,6 +146,7 @@ class Mapper:
 			lines=lines,
 			allowances_charges=allowances,
 		)
+		inv.type_reason = decision.reason
 		self.header(inv)
 		self.currency(inv)
 		self.references(inv)

@@ -1,6 +1,7 @@
 """MockASPAdapter behaviour. Pure unit tests: no site needed."""
 
 import unittest
+from unittest.mock import patch
 
 from uae_einvoice.asp.base import (
 	AdapterConfig,
@@ -47,12 +48,17 @@ class TestMockAdapter(unittest.TestCase):
 		self.assertEqual(adapter().get_status(ref).status, ASPStatus.REJECTED)
 
 	def test_pending_then_accepted(self):
-		a = adapter(scenario="delayed_accept", polls_before_accept=2)
-		ref = a.submit(XML, uuid="u1", document_number="SINV-1").reference
-		self.assertEqual(
-			[a.get_status(ref).status for _ in range(3)],
-			[ASPStatus.PENDING, ASPStatus.PENDING, ASPStatus.ACCEPTED],
-		)
+		a = adapter(scenario="delayed_accept", accept_after_seconds=60)
+		with patch("uae_einvoice.asp.mock.time.time", return_value=1_000_000):
+			ref = a.submit(XML, uuid="u1", document_number="SINV-1").reference
+			self.assertEqual(a.get_status(ref).status, ASPStatus.PENDING)
+		reset_mock_state()  # a different worker process
+		with patch("uae_einvoice.asp.mock.time.time", return_value=1_000_059):
+			self.assertEqual(
+				adapter(scenario="accept", accept_after_seconds=60).get_status(ref).status, ASPStatus.PENDING
+			)
+		with patch("uae_einvoice.asp.mock.time.time", return_value=1_000_060):
+			self.assertEqual(adapter(accept_after_seconds=60).get_status(ref).status, ASPStatus.ACCEPTED)
 
 	def test_timeout_is_transient(self):
 		with self.assertRaises(ASPTimeout) as ctx:

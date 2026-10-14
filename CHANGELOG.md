@@ -17,6 +17,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `docs/upstream_issues.md`: reproduction of ERPNext's UAE templates charging 5% on zero-rated items.
 - `scripts/start-test-env.sh`: starts the Redis servers both benches need for tests.
 
+- Outbound flow: submitting a Sales Invoice only creates the log, assigns the UUID and enqueues a job after commit; it never blocks or fails the submission. The job maps, validates, stores the XML and report, and sends through the adapter.
+- Retries with exponential backoff for transient ASP errors; data errors and permanent ASP errors fail without retry; a lost job is re-enqueued after 15 minutes; an unexpected error fails the log and writes the Error Log.
+- Scheduler (every 5 minutes): retry due logs and poll Submitted logs; one bad log does not stop the rest.
+
 ### Fixed
 - UOM codes were not seeded for UOMs created after install (v16) or by the v15 setup wizard (`db_insert`).
 - App scaffold (`uae_einvoice`) for Frappe/ERPNext v15 and v16, installable on both.

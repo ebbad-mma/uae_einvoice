@@ -192,6 +192,9 @@ class EInvoice:
 	payment_terms_note: str | None = None  # IBT-020
 	allowances_charges: list[AllowanceCharge] = field(default_factory=list)
 
+	# Not serialized: why type_code was chosen, shown on the Sales Invoice.
+	type_reason: str | None = None
+
 	@property
 	def is_credit_note(self) -> bool:
 		return self.type_code in CREDIT_NOTE_TYPES
