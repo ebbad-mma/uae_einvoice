@@ -662,6 +662,16 @@ class Mapper:
 			inv.delivery = Delivery(address=address, incoterms=incoterm)
 
 	def check_scenario_rules(self, inv: EInvoice):
+		# Only Export (position 8) is built and tested in v1; the other transaction types are
+		# a later phase (field_mapping.md section 14). Block rather than send them untested.
+		for field, bit in zip(FLAG_FIELDS[:7], inv.transaction_flags, strict=False):
+			if bit == "1":
+				label = frappe.get_meta("Sales Invoice").get_label(field)
+				self.error(
+					_("Transaction type {0} is not supported yet. Untick it or contact support.").format(
+						frappe.bold(label)
+					)
+				)
 		if inv.transaction_flags[0] == "1" and not inv.beneficiary_id:
 			self.error(_("Free zone supplies need a Beneficiary TRN/TIN."))
 		if inv.transaction_flags[5] == "1" and not inv.principal_id:

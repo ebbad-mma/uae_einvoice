@@ -31,6 +31,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Readable e-invoice ("UAE E-Invoice" print format on the log, default for it): rendered from the stored XML, not from ERPNext data, for sent and received e-invoices, laid out like the MoF guidelines sample (12.1); prints and exports to PDF on v15 and v16. Supplier-provided text is always escaped. Buttons "Print e-invoice" on the Sales Invoice and "Print received e-invoice" on drafts from received e-invoices.
 
+- `docs/user_guide.md`: setup (company, VAT, items, units, customers, ASP) and daily use (sending, credit notes, receiving, printing, error messages, limitations).
+- Settings warn when Accounts Settings > Round Tax Amount Row-wise is on (it makes VAT exceed the 0.02 tolerance on invoices with many small lines).
+- Transaction types other than Export are blocked with a clear message until they are built and tested.
+
 ### Fixed
 - UOM codes were not seeded for UOMs created after install (v16) or by the v15 setup wizard (`db_insert`).
 - App scaffold (`uae_einvoice`) for Frappe/ERPNext v15 and v16, installable on both.

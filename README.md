@@ -8,12 +8,14 @@ A Frappe app that makes ERPNext compliant with the UAE e-invoicing mandate. It:
 - tracks the status of each document
 - turns inbound e-invoices into draft Purchase Invoices
 
-Supports Frappe/ERPNext v15 and v16. Status: under development (see `CHANGELOG.md`).
+Supports Frappe/ERPNext v15 and v16. See `CHANGELOG.md` for what is included.
 
 ## Documentation
 
+- `docs/user_guide.md`: setting up and using the app (for administrators and finance users).
 - `docs/field_mapping.md`: how each PINT AE field is filled from ERPNext, and the design decisions.
 - `docs/spec_conflicts.md`: inconsistencies in the published specs and how this app handles them.
+- `docs/upstream_issues.md`: ERPNext problems found while building this app, with reproductions.
 - `docs/specs/VERSIONS.md`: the exact spec versions this app is built against.
 
 ## Development setup

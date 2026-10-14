@@ -206,6 +206,12 @@ class TestBlocked(MappingTestCase):
 		si.calculate_taxes_and_totals()
 		self.assert_blocked(si, "not a VAT account")
 
+	def test_unsupported_transaction_type(self):
+		si = w.make_invoice(
+			w.CUSTOMER_ONBOARDED, [(w.ITEM_SERVICE, 1, 100)], submit=False, uae_flag_free_zone=1
+		)
+		self.assert_blocked(si, "Free Zone", "not supported yet")
+
 	def test_debit_note(self):
 		si = w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_SERVICE, 1, 100)], submit=False)
 		si.is_debit_note = 1
@@ -320,6 +326,20 @@ class TestVatRounding(MappingTestCase):
 		inv = build(si)
 		self.assertEqual(inv.tax_amount, D("5.01"))
 		self.assertEqual(inv.subtotals[0].tax_amount, D("5.01"))
+
+	def test_row_wise_tax_rounding_is_blocked(self):
+		"""Accounts Settings > Round Tax Amount Row-wise: 10 x 0.015 VAT rounds to 0.20, not 0.15."""
+		frappe.db.set_single_value("Accounts Settings", "round_row_wise_tax", 1)
+		frappe.flags.round_row_wise_tax = 1
+		try:
+			si = w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_SERVICE, 1, 0.30)] * 10, submit=False)
+			self.assertEqual(si.total_taxes_and_charges, 0.2)
+			self.assert_blocked(si, "3.0 x 5% = 0.15")
+		finally:
+			frappe.db.set_single_value("Accounts Settings", "round_row_wise_tax", 0)
+			frappe.flags.round_row_wise_tax = 0
+		si = w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_SERVICE, 1, 0.30)] * 10, submit=False)
+		self.assertEqual(build(si).tax_amount, D("0.15"))
 
 	def test_large_difference_is_blocked(self):
 		si = w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_SERVICE, 1, 100)], submit=False)

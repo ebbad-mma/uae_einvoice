@@ -19,6 +19,16 @@ class UAEEInvoiceSettings(Document):
 		self.validate_retry_policy()
 		if self.enabled and not any(row.enabled for row in self.companies):
 			frappe.throw(_("Add at least one enabled company before enabling e-invoicing."))
+		if self.enabled and frappe.db.get_single_value("Accounts Settings", "round_row_wise_tax"):
+			frappe.msgprint(
+				_(
+					"Accounts Settings has Round Tax Amount Row-wise enabled. ERPNext then rounds VAT per line, "
+					"which can exceed the 0.02 difference PINT AE allows and block e-invoices. Disable it "
+					"unless you need it."
+				),
+				indicator="orange",
+				title=_("Tax rounding"),
+			)
 
 	def validate_adapter(self):
 		if self.asp_adapter not in available_adapters():
