@@ -14,6 +14,13 @@ required_apps = ["erpnext"]
 # (runs after fixtures on install) and after_migrate (runs on every migrate).
 after_sync = "uae_einvoice.install.seed"
 after_migrate = "uae_einvoice.install.seed"
+setup_wizard_complete = "uae_einvoice.install.seed"
+
+# Tests
+# -----
+# Sets the test site up as a UAE company through the setup wizard (see tests/bootstrap.py).
+
+before_tests = "uae_einvoice.tests.bootstrap.before_tests"
 
 # Fixtures
 # --------

@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- PINT AE generation: intermediate model (`einvoice/model.py`), UBL 2.1 serializer with the separate Invoice and CreditNote element orders (`einvoice/serializer.py`), and ERPNext mapping (`einvoice/mapping.py`) that collects every problem into one error.
+- Validation: UBL 2.1 XSD (lxml) and both PINT AE 1.0.4 Schematrons (Saxon, XSLT 2.0). 29 of the 30 official examples pass; the 30th fails the XSD (spec_conflicts.md 10).
+- Type decision 380/480/381/81 with reason and validated override; AED line amounts through one `to_aed()` function.
+- Blocks with clear messages: reverse charge without GTIN, UOM without code, VAT rounding over 0.02, non-VAT tax rows, advances, Grand Total discounts, debit notes, write-offs.
+- Tests: serializer golden tests against official examples; end-to-end mapping tests on real invoices for every v1 scenario; later scenarios as skipped tests. Test sites are bootstrapped through the setup wizard as a UAE company.
+
+### Fixed
+- UOM codes were not seeded for UOMs created after install (v16) or by the v15 setup wizard (`db_insert`).
 - App scaffold (`uae_einvoice`) for Frappe/ERPNext v15 and v16, installable on both.
 - DocTypes: `UAE E-Invoice Settings` (single, with per-company and VAT-account tables, encrypted credentials, retry policy), `UAE E-Invoice Log`.
 - Custom fields (fixtures) on Company, Customer, Supplier, Address, Item, Item Tax Template, Sales Taxes and Charges Template, UOM, Mode of Payment and Sales Invoice; role `E-Invoice Manager`. TRN reuses the standard `tax_id`.

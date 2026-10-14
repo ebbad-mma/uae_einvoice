@@ -1,0 +1,291 @@
+"""ERPNext Sales Invoice -> PINT AE, end to end on real documents.
+
+Each test builds real invoices on the bootstrapped UAE company, maps them, serializes
+them and runs the full validator (UBL XSD + both PINT AE Schematrons). Scenario
+numbers refer to docs/field_mapping.md section 14.
+"""
+
+import unittest
+from decimal import Decimal as D
+
+import frappe
+
+from uae_einvoice.compat import get_test_case_class
+from uae_einvoice.einvoice.mapping import (
+	ENDPOINT_EXPORT,
+	ENDPOINT_NOT_ONBOARDED,
+	MappingError,
+	NotApplicable,
+	build,
+)
+from uae_einvoice.einvoice.serializer import to_xml
+from uae_einvoice.einvoice.validation import validate
+from uae_einvoice.tests import world as w
+
+TestCase = get_test_case_class()
+LATER = "Later phase (docs/field_mapping.md section 14)"
+
+
+class MappingTestCase(TestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		w.setup_world()
+
+	def assert_valid(self, inv):
+		report = validate(to_xml(inv))
+		self.assertTrue(report.passed, [f"{f.rule_id}: {f.message}" for f in report.errors])
+		return report
+
+	def assert_blocked(self, si, *fragments):
+		with self.assertRaises(MappingError) as ctx:
+			build(si)
+		for fragment in fragments:
+			self.assertIn(fragment, str(ctx.exception))
+
+
+class TestTaxInvoices(MappingTestCase):
+	def test_standard_rated_with_discounts(self):
+		si = w.make_invoice(
+			w.CUSTOMER_ONBOARDED,
+			[(w.ITEM_GOODS, 3, 90, 100), (w.ITEM_SERVICE, 1, 250)],
+			additional_discount_percentage=10,
+			apply_discount_on="Net Total",
+		)
+		inv = build(si)
+		self.assert_valid(inv)
+		self.assertEqual(inv.type_code, "380")
+		self.assertEqual(inv.transaction_flags, "00000000")
+		self.assertEqual(inv.totals.line_extension, D("520.00"))
+		self.assertEqual(inv.totals.allowance_total, D("52.00"))
+		self.assertEqual(inv.tax_amount, D("23.40"))
+		self.assertEqual(inv.totals.payable, D(str(si.rounded_total)))
+		goods = inv.lines[0]
+		self.assertEqual((goods.gross_price, goods.price_discount, goods.net_price), (D(100), D(10), D(90)))
+		self.assertEqual(goods.hs_code, w.HS_CODE)
+		self.assertEqual(goods.description, "UAE Goods description")  # HTML stripped
+
+	def test_multi_line_same_item_twice(self):
+		"""v15 keys item-wise tax by item code; two rows of one item must split correctly."""
+		si = w.make_invoice(
+			w.CUSTOMER_ONBOARDED, [(w.ITEM_GOODS, 1, 100), (w.ITEM_GOODS, 2, 40), (w.ITEM_SERVICE, 5, 12.5)]
+		)
+		inv = build(si)
+		self.assert_valid(inv)
+		self.assertEqual([line.vat_aed for line in inv.lines][:2], [D("5.00"), D("4.00")])
+		# 62.50 x 5% = 3.125: rounded with the site's rounding method, like ERPNext's own total.
+		self.assertEqual(sum(line.vat_aed for line in inv.lines), D(str(si.base_total_taxes_and_charges)))
+
+	def test_zero_rated(self):
+		inv = build(w.make_invoice(w.CUSTOMER_ONBOARDED, [("_UAE Item Z", 2, 500)]))
+		self.assert_valid(inv)
+		self.assertEqual(inv.type_code, "380")
+		self.assertEqual(
+			[(s.category.code, s.category.percent, s.tax_amount) for s in inv.subtotals], [("Z", D(0), D(0))]
+		)
+
+	def test_standard_and_exempt_lines(self):
+		inv = build(w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_SERVICE, 1, 100), ("_UAE Item E", 1, 300)]))
+		self.assert_valid(inv)
+		self.assertEqual(inv.type_code, "380")
+		exempt = inv.lines[1]
+		self.assertIsNone(exempt.vat_aed)  # ibr-163-ae
+		self.assertEqual(exempt.category.exemption_reason_code, "DL8.46.1")
+
+	def test_buyer_not_on_einvoicing(self):
+		inv = build(w.make_invoice(w.CUSTOMER_NOT_ONBOARDED, [(w.ITEM_SERVICE, 1, 100)]))
+		self.assert_valid(inv)
+		self.assertEqual((inv.buyer.endpoint_scheme, inv.buyer.endpoint_id), ("0235", ENDPOINT_NOT_ONBOARDED))
+		self.assertEqual(inv.buyer.identifier, "1005555555")
+
+
+class TestCommercialInvoices(MappingTestCase):
+	def test_exempt_and_out_of_scope_only_is_480(self):
+		inv = build(w.make_invoice(w.CUSTOMER_ONBOARDED, [("_UAE Item E", 1, 300), ("_UAE Item O", 1, 50)]))
+		self.assert_valid(inv)
+		self.assertEqual(inv.type_code, "480")
+
+	def test_override_is_still_validated(self):
+		si = w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_SERVICE, 1, 100)], uae_invoice_type_override="480")
+		report = validate(to_xml(build(si)))
+		self.assertIn("ibr-122-ae", {f.rule_id for f in report.errors})
+
+
+class TestReverseCharge(MappingTestCase):
+	def test_reverse_charge(self):
+		inv = build(w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_RCM, 10, 1000)]))
+		self.assert_valid(inv)
+		line = inv.lines[0]
+		self.assertEqual((line.category.code, line.category.percent, line.vat_aed), ("AE", D(5), D(0)))
+		self.assertEqual(line.gtin, w.GTIN)
+		self.assertIn("Electronic Devices", inv.note)
+
+	def test_reverse_charge_without_gtin_is_blocked(self):
+		si = w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_RCM_NO_GTIN, 1, 1000)])
+		self.assert_blocked(si, "GTIN", w.ITEM_RCM_NO_GTIN)
+
+
+class TestExports(MappingTestCase):
+	def test_export_in_usd(self):
+		si = w.make_invoice(
+			w.CUSTOMER_FOREIGN, [("_UAE Item Z", 5000, 49.75, 50)], currency="USD", conversion_rate=3.6725
+		)
+		inv = build(si)
+		self.assert_valid(inv)
+		self.assertEqual(inv.transaction_flags, "00000001")
+		self.assertEqual((inv.buyer.endpoint_id, inv.tax_currency), (ENDPOINT_EXPORT, "AED"))
+		self.assertEqual(inv.exchange_rate, D("3.672500"))
+		self.assertEqual(inv.lines[0].amount_aed, D("913534.38"))  # 248750 x 3.6725, in AED (Q-5)
+		self.assertEqual(inv.total_incl_vat_aed, D("913534.38"))
+		self.assertEqual(inv.delivery.address.country, "AU")  # ibr-152-ae
+
+
+class TestCreditNotes(MappingTestCase):
+	def test_partial_credit_note(self):
+		original = w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_GOODS, 3, 100), (w.ITEM_SERVICE, 1, 250)])
+		inv = build(w.make_return(original, [(w.ITEM_GOODS, 1)]))
+		self.assert_valid(inv)
+		self.assertEqual(inv.type_code, "381")
+		self.assertEqual(inv.preceding_invoices[0].id, original.name)
+		self.assertEqual((inv.lines[0].quantity, inv.totals.payable), (D(1), D("105.00")))
+
+	def test_volume_discount_credit_note(self):
+		original = w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_SERVICE, 10, 100)])
+		inv = build(w.make_return(original, reason="VD"))
+		self.assert_valid(inv)
+		self.assertEqual(inv.credit_reason_code, "VD")
+		self.assertEqual(inv.preceding_invoices, [])  # ibr-055-ae forbids it for VD
+
+	def test_commercial_credit_note_is_81(self):
+		original = w.make_invoice(w.CUSTOMER_ONBOARDED, [("_UAE Item E", 1, 300)])
+		inv = build(w.make_return(original))
+		self.assert_valid(inv)
+		self.assertEqual(inv.type_code, "81")
+
+	def test_credit_note_without_reason_is_blocked(self):
+		original = w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_SERVICE, 1, 100)])
+		self.assert_blocked(w.make_return(original, reason=None), "Credit Note Reason")
+
+
+class TestBlocked(MappingTestCase):
+	def test_discount_on_grand_total(self):
+		si = w.make_invoice(
+			w.CUSTOMER_ONBOARDED,
+			[(w.ITEM_SERVICE, 1, 100)],
+			discount_amount=5,
+			apply_discount_on="Grand Total",
+		)
+		self.assert_blocked(si, "Grand Total")
+
+	def test_uom_without_code(self):
+		si = w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_SERVICE, 1, 100)])
+		frappe.db.set_value("UOM", "Nos", "uae_unece_code", None)
+		frappe.clear_cache(doctype="UOM")
+		try:
+			self.assert_blocked(si, "UOM", "Nos")
+		finally:
+			frappe.db.set_value("UOM", "Nos", "uae_unece_code", "H87")
+			frappe.clear_cache(doctype="UOM")
+
+	def test_non_vat_tax_row(self):
+		si = w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_SERVICE, 1, 100)], submit=False)
+		si.append(
+			"taxes",
+			{
+				"charge_type": "Actual",
+				"account_head": f"Excise 50% - {w.ABBR}",
+				"tax_amount": 10,
+				"description": "Freight",
+			},
+		)
+		si.calculate_taxes_and_totals()
+		self.assert_blocked(si, "not a VAT account")
+
+	def test_debit_note(self):
+		si = w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_SERVICE, 1, 100)], submit=False)
+		si.is_debit_note = 1
+		self.assert_blocked(si, "Debit notes")
+
+	def test_allocated_advances(self):
+		si = w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_SERVICE, 1, 100)], submit=False)
+		si.append(
+			"advances", {"reference_type": "Payment Entry", "reference_name": "PE-X", "allocated_amount": 50}
+		)
+		self.assert_blocked(si, "advances")
+
+	def test_consumer_customer_is_not_applicable(self):
+		si = w.make_invoice(w.CUSTOMER_NOT_ONBOARDED, [(w.ITEM_SERVICE, 1, 100)], submit=False)
+		frappe.db.set_value("Customer", w.CUSTOMER_NOT_ONBOARDED, "uae_einvoice_not_applicable", 1)
+		frappe.clear_document_cache("Customer", w.CUSTOMER_NOT_ONBOARDED)
+		try:
+			with self.assertRaises(NotApplicable):
+				build(si)
+		finally:
+			frappe.db.set_value("Customer", w.CUSTOMER_NOT_ONBOARDED, "uae_einvoice_not_applicable", 0)
+			frappe.clear_document_cache("Customer", w.CUSTOMER_NOT_ONBOARDED)
+
+
+class TestVatRounding(MappingTestCase):
+	"""Decision: subtotals are built from lines and reconciled with ERPNext's VAT total."""
+
+	def vat_row(self, si):
+		return next(t for t in si.taxes if t.account_head == w.VAT_ACCOUNT)
+
+	def test_small_difference_is_absorbed(self):
+		si = w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_SERVICE, 1, 100)], submit=False)
+		self.vat_row(si).tax_amount_after_discount_amount += 0.01
+		si.grand_total += 0.01
+		inv = build(si)
+		self.assertEqual(inv.tax_amount, D("5.01"))
+		self.assertEqual(inv.subtotals[0].tax_amount, D("5.01"))
+
+	def test_large_difference_is_blocked(self):
+		si = w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_SERVICE, 1, 100)], submit=False)
+		self.vat_row(si).tax_amount_after_discount_amount += 0.05
+		self.assert_blocked(si, "differs from ERPNext's VAT total")
+
+
+class TestLaterScenarios(unittest.TestCase):
+	"""Planned scenarios, kept visible in every test run until they are built."""
+
+	@unittest.skip(LATER + ": #5 seller without TRN (TIN only)")
+	def test_tin_only_seller(self): ...
+
+	@unittest.skip(LATER + ": #6 document-level charges; v1 blocks non-VAT tax rows (TestBlocked)")
+	def test_document_level_charges(self): ...
+
+	@unittest.skip(LATER + ": #10 advance payments; v1 blocks allocated advances (TestBlocked)")
+	def test_advances(self): ...
+
+	@unittest.skip(LATER + ": #11 free zone (flag 1, beneficiary)")
+	def test_free_zone(self): ...
+
+	@unittest.skip(LATER + ": #12 deemed supply (flag 2, endpoint 9900000097)")
+	def test_deemed_supply(self): ...
+
+	@unittest.skip(LATER + ": #13 margin scheme (category N)")
+	def test_margin_scheme(self): ...
+
+	@unittest.skip(LATER + ": #14 summary invoice (flag 4, invoicing period)")
+	def test_summary_invoice(self): ...
+
+	@unittest.skip(LATER + ": #15 continuous supply (flag 5, billing frequency)")
+	def test_continuous_supply(self): ...
+
+	@unittest.skip(LATER + ": #16 disclosed agent billing (flag 6, principal TRN)")
+	def test_agent_billing(self): ...
+
+	@unittest.skip(LATER + ": #17 e-commerce (flag 7, delivery address)")
+	def test_ecommerce(self): ...
+
+	@unittest.skip(LATER + ": #18 several transaction flags on one invoice")
+	def test_combined_flags(self): ...
+
+	@unittest.skip(LATER + ": #19 item type S/B needs the SAC scheme version (spec_conflicts.md 8)")
+	def test_service_accounting_code(self): ...
+
+	@unittest.skip(LATER + ": #20 buyer identified by passport or Emirates ID")
+	def test_passport_buyer(self): ...
+
+	@unittest.skip("Not planned: #21 self-billing is out of scope")
+	def test_self_billing(self): ...

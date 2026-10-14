@@ -119,10 +119,11 @@ No Schematron rule checks the format; `ibr-175-ae` only checks that the element 
 |---|---|---|---|
 | `ibr-187-ae` | "The minimum number of digits to be provided should be 'X' in Item classification identifier (ibt-158) and Service accounting code (BTAE-17)." | `true()` | Never fires. The minimum length is not defined anywhere. |
 | `ibr-177-ae` | "Either Seller tax registration identifier (IBT-032) or Seller VAT identifier (IBT-031) MUST be provided" | Fires only when transaction type position 6 (disclosed agent billing) is 1 | The message reads as a general requirement, but it is enforced only for agent billing. |
+| `ibr-055-ae` | "Preceding invoice reference (IBG-03) is must when invoice type code (IBT-003) is 381 or 81 except when the [BTAE-03] Credit note reason code is 'VD'." | Passes only if a VD credit note has **no** `cac:BillingReference` | The message suggests the reference is optional for VD; the test forbids it. The official VD example has none, so the test is likely the intent. |
 
 **Our interpretation:** validate exactly as the Schematron tests do. Where the message is stricter and it is cheap to comply (as with `ibr-177-ae`), our documents satisfy the message as well.
 
-**Request:** State the intended minimum length for `ibr-187-ae`, and confirm the scope of `ibr-177-ae`.
+**Request:** State the intended minimum length for `ibr-187-ae`, confirm the scope of `ibr-177-ae`, and confirm that a VD credit note must not reference an invoice (`ibr-055-ae`).
 
 ---
 

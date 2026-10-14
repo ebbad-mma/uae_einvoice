@@ -9,7 +9,6 @@ from uae_einvoice.asp.base import Environment
 from uae_einvoice.asp.mock import MockASPAdapter
 from uae_einvoice.asp.registry import available_adapters, build_config, get_adapter
 from uae_einvoice.compat import get_test_case_class
-from uae_einvoice.uom_codes import STANDARD_UOM_CODES
 
 TestCase = get_test_case_class()
 SETTINGS = "UAE E-Invoice Settings"

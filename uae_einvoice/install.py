@@ -3,8 +3,10 @@ import frappe
 from uae_einvoice.uom_codes import STANDARD_UOM_CODES
 
 
-def seed():
-	"""Runs after fixtures are synced, on install (after_sync) and on every migrate."""
+def seed(args=None):
+	"""Runs after fixtures are synced (after_sync on install, after_migrate), and after the
+	setup wizard (setup_wizard_complete, called with the wizard args). ERPNext v15's wizard
+	creates UOMs with db_insert, which skips the UOM before_insert hook."""
 	seed_uom_codes()
 
 

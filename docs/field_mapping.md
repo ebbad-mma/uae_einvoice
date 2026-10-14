@@ -400,3 +400,14 @@ Other decisions from the review:
 
 - **Reverse-charge GTIN.** A reverse-charge line with no GTIN (scheme 0160) blocks sending, and the error names the item. A GTIN is never made up.
 - **VAT rounding.** VAT subtotals are built from line amounts and compared with ERPNext's VAT totals. If the difference exceeds 0.02, sending is blocked with an error showing both figures. The ERPNext setting that avoids this is documented in the user guide (step 4).
+
+### Found while implementing step 3
+
+These came out of running real ERPNext invoices through the full validator on v15 and v16:
+
+- **Reverse charge VAT rate.** An AE line carries `Percent` 5 with zero VAT amounts, as in the spec's reverse-charge example. ERPNext charges 0% on such lines, so the 5 is the UAE standard rate, not a value read from the tax template.
+- **Volume-discount credit notes carry no preceding invoice.** `ibr-055-ae` fails a VD credit note that has a `BillingReference`, although its message reads as if the reference were optional (spec_conflicts.md 7). The mapper drops it for VD.
+- **Buyer legal ID needs a UAE type.** Under scheme 0235, a legal registration ID must have type TL, EID, PAS or CD (`ibr-180-ae`, `ibr-183-ae`). A customer's ID without a type (such as a foreign registration) is not sent. On 480/81, where it is mandatory, the invoice is blocked until both are set.
+- **Rounding follows the site.** Amounts the mapper rounds itself use Frappe's `flt`, so the System Settings rounding method applies, as for ERPNext's own totals. A 3.125 VAT is 3.12 under banker's rounding.
+- **ERPNext's built-in UAE tax templates.** The setup wizard creates one account per category (VAT 5%, VAT Zero, VAT Exempted). On a mixed invoice using the "UAE VAT 5%" sales template, a zero-rated item's account has no tax row, so ERPNext charges it 5%. Use one VAT account with Item Tax Templates that set 5% or 0% on it (documented in the user guide in step 4).
+- **v15 setup wizard.** It creates UOMs with `db_insert`, which skips document hooks, so unit codes are also seeded from the `setup_wizard_complete` hook.
