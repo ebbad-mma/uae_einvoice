@@ -16,6 +16,11 @@ frappe.ui.form.on("UAE E-Invoice Log", {
 				frappe.call({ method: `${api}.resend`, args: { sales_invoice: frm.doc.reference_name }, freeze: true }).then(() => frm.reload_doc())
 			);
 		}
+		if (is_manager && frm.doc.direction === "Inbound" && ["Needs Review", "Failed"].includes(frm.doc.status) && !frm.doc.reference_name) {
+			frm.add_custom_button(__("Reprocess"), () =>
+				frappe.call({ method: `${api}.reprocess_inbound`, args: { log: frm.doc.name }, freeze: true }).then(() => frm.reload_doc())
+			);
+		}
 		if (frm.doc.reference_doctype && frm.doc.reference_name) {
 			frm.add_custom_button(__("Open {0}", [__(frm.doc.reference_doctype)]), () =>
 				frappe.set_route("Form", frm.doc.reference_doctype, frm.doc.reference_name)

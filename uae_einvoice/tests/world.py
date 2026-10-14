@@ -28,6 +28,15 @@ ITEM_SERVICE = "_UAE Service"
 ITEM_RCM = "_UAE Phone RCM"
 ITEM_RCM_NO_GTIN = "_UAE Phone RCM No GTIN"
 GTIN = "4006381333931"
+PURCHASE_GTIN = "5901234123457"
+
+SUPPLIER = "_UAE Supplier Trading"
+SUPPLIER_TRN = "100777777700003"
+SUPPLIER_PART_NO = "SUP-GOODS-1"
+ITEM_PURCHASED_GTIN = "_UAE Purchased Phone"
+ITEM_PURCHASED_MIXED = "_UAE Purchased Mixed"
+SUPPLIER_PART_NO_MIXED = "SUP-MIXED-1"
+PURCHASE_TAXES_TEMPLATE = f"_UAE Input VAT - {ABBR}"
 HS_CODE = "85171300"
 
 
@@ -149,11 +158,70 @@ def setup_world():
 		pincode="6000",
 	)
 
+	# Inbound: a supplier that sends us e-invoices, and how its lines map to our items.
+	ensure(
+		"Supplier",
+		SUPPLIER,
+		{
+			"supplier_name": SUPPLIER,
+			"supplier_type": "Company",
+			"tax_id": SUPPLIER_TRN,
+			"uae_peppol_scheme": "0235",
+			"uae_peppol_endpoint": SUPPLIER_TRN[:10],
+		},
+	)
+	goods = frappe.get_doc("Item", ITEM_GOODS)
+	if not any(r.supplier == SUPPLIER for r in goods.get("supplier_items") or []):
+		goods.append("supplier_items", {"supplier": SUPPLIER, "supplier_part_no": SUPPLIER_PART_NO})
+		goods.is_purchase_item = 1
+		goods.save()
+	item(
+		ITEM_PURCHASED_GTIN,
+		"S",
+		is_purchase_item=1,
+		barcodes=[{"barcode": PURCHASE_GTIN, "barcode_type": "EAN"}],
+	)
+	# Bought both standard-rated and zero-rated, so both templates are allowed on it.
+	mixed = item(ITEM_PURCHASED_MIXED, "S", is_purchase_item=1)
+	if len(mixed.taxes) == 1:
+		mixed.append("taxes", {"item_tax_template": TEMPLATE["Z"]})
+		mixed.append("supplier_items", {"supplier": SUPPLIER, "supplier_part_no": SUPPLIER_PART_NO_MIXED})
+		mixed.save()
+	ensure(
+		"Purchase Taxes and Charges Template",
+		PURCHASE_TAXES_TEMPLATE,
+		{
+			"title": "_UAE Input VAT",
+			"company": COMPANY,
+			"taxes": [
+				{
+					"category": "Total",
+					"add_deduct_tax": "Add",
+					"charge_type": "On Net Total",
+					"account_head": VAT_ACCOUNT,
+					"rate": 5,
+					"description": "Input VAT 5%",
+				}
+			],
+		},
+	)
+
 	frappe.db.set_value("Currency", "USD", "enabled", 1)
 	settings = frappe.get_single("UAE E-Invoice Settings")
 	settings.asp_adapter = "Mock"
 	settings.enabled = 0  # tests that need the outbound flow enable it themselves
-	settings.set("companies", [{"company": COMPANY, "enabled": 1, "default_payment_means_code": "10"}])
+	settings.set(
+		"companies",
+		[
+			{
+				"company": COMPANY,
+				"enabled": 1,
+				"default_payment_means_code": "10",
+				"purchase_taxes_template": PURCHASE_TAXES_TEMPLATE,
+			}
+		],
+	)
+	settings.inbound_fallback_item = None
 	settings.set("vat_accounts", [{"company": COMPANY, "account": VAT_ACCOUNT}])
 	settings.save()
 	frappe.db.commit()  # nosemgrep: shared fixtures for all test classes

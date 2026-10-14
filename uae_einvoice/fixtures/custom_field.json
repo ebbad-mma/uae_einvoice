@@ -660,5 +660,33 @@
   "modified": "2026-10-14 12:00:00.000000",
   "module": "UAE E-Invoice",
   "name": "Sales Invoice-uae_customs_ref"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Purchase Invoice",
+  "fieldname": "uae_einvoice_log",
+  "fieldtype": "Link",
+  "insert_after": "bill_date",
+  "label": "E-Invoice Log",
+  "modified": "2026-10-14 18:30:00.000000",
+  "module": "UAE E-Invoice",
+  "name": "Purchase Invoice-uae_einvoice_log",
+  "no_copy": 1,
+  "options": "UAE E-Invoice Log",
+  "read_only": 1
+ },
+ {
+  "depends_on": "eval:doc.uae_einvoice_review",
+  "doctype": "Custom Field",
+  "dt": "Purchase Invoice",
+  "fieldname": "uae_einvoice_review",
+  "fieldtype": "Small Text",
+  "insert_after": "uae_einvoice_log",
+  "label": "E-Invoice Review Notes",
+  "modified": "2026-10-14 18:30:00.000000",
+  "module": "UAE E-Invoice",
+  "name": "Purchase Invoice-uae_einvoice_review",
+  "no_copy": 1,
+  "read_only": 1
  }
 ]

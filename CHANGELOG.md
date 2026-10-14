@@ -25,6 +25,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Log list indicators by status, standard filters on status, direction, company and document type; log form buttons View XML, Resend, Open document.
 - Resend and Send are limited to Accounts Manager, E-Invoice Manager and System Manager (checked on the server); View XML needs read permission on the invoice.
 
+- Inbound e-invoices: pulled from the ASP every 5 minutes, stored with their XML (committed before acknowledging), validated, and turned into **draft** Purchase Invoices (never submitted). Supplier matched by Peppol endpoint, TRN or TIN (never created automatically); items by supplier part number or GTIN, else the fallback item; units by UN/ECE code; VAT category by Item Tax Template; totals and VAT compared with the document. Everything unmatched is listed in Review Notes on the log and the draft. Credit notes become draft returns against the original bill. Duplicates are not created twice. Reprocess after fixing master data.
+- Inbound log statuses Received, Needs Review and Draft Created; Purchase Invoice banner with the review notes.
+- Spec snapshot kept local (`scripts/fetch-specs.sh` reproduces it from the checksums in `docs/specs/VERSIONS.md`); `NOTICE` for the bundled third-party files.
+
 ### Fixed
 - UOM codes were not seeded for UOMs created after install (v16) or by the v15 setup wizard (`db_insert`).
 - App scaffold (`uae_einvoice`) for Frappe/ERPNext v15 and v16, installable on both.

@@ -116,3 +116,22 @@ def get_xml(sales_invoice: str | None = None, log: str | None = None) -> dict:
 		"validation": report,
 		"log": log_doc.name,
 	}
+
+
+@frappe.whitelist(methods=["POST"])
+def reprocess_inbound(log: str) -> str:
+	"""Match a received e-invoice again, after fixing a supplier, item or setting."""
+	from uae_einvoice.einvoice import inbound
+
+	require_manager()
+	log_doc = frappe.get_doc(LOG, log)
+	if log_doc.direction != "Inbound":
+		frappe.throw(_("Only received e-invoices can be reprocessed."))
+	if log_doc.reference_doctype == "Purchase Invoice" and log_doc.reference_name:
+		frappe.throw(
+			_("Draft {0} already exists for this e-invoice. Delete it first to create a new one.").format(
+				log_doc.reference_name
+			)
+		)
+	inbound.process_inbound(log)
+	return frappe.db.get_value(LOG, log, "status")

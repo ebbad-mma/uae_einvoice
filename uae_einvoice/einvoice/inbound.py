@@ -1,0 +1,446 @@
+"""Inbound flow: e-invoices received through the ASP -> draft Purchase Invoices.
+
+Receiving is mandatory for every business, so every document is stored, whatever its
+state. Rules (from the brief):
+
+- A Purchase Invoice is only ever created as a draft; nothing here submits.
+- Nothing is guessed silently: every supplier, item, unit, tax or total that cannot be
+  matched is written to the log's Review Notes and to the draft itself.
+- A supplier is never created automatically. Without a matched company and supplier no
+  draft is made; the log is Needs Review and can be reprocessed after the fix.
+
+Status flow (inbound): Received, then Draft Created (everything matched) or Needs Review.
+Failed is used when the document cannot be read at all.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+
+import frappe
+from frappe import _
+from frappe.utils import flt, nowdate
+
+from uae_einvoice.asp.base import ASPError
+from uae_einvoice.asp.registry import get_adapter
+from uae_einvoice.einvoice.model import CREDIT_NOTE_TYPES, EInvoice
+from uae_einvoice.einvoice.parser import ParseError, parse
+from uae_einvoice.einvoice.validation import validate
+from uae_einvoice.validators import tin_from_trn
+
+SETTINGS = "UAE E-Invoice Settings"
+LOG = "UAE E-Invoice Log"
+TOTAL_TOLERANCE = 0.01
+
+
+# Pull -------------------------------------------------------------------------------
+
+
+def pull_inbound():
+	"""Scheduler: fetch new documents, store each one, then acknowledge it."""
+	settings = frappe.get_cached_doc(SETTINGS)
+	if not settings.enabled or not settings.pull_inbound:
+		return
+	adapter = get_adapter(settings)
+	try:
+		adapter.authenticate()
+		documents = adapter.fetch_inbound()
+	except ASPError:
+		frappe.log_error(title="UAE e-invoice: could not fetch inbound documents")
+		return
+
+	for document in documents:
+		try:
+			log_name = receive(document.reference, document.xml, settings)
+			# Stored for good before the ASP is told it can forget the document.
+			frappe.db.commit()  # nosemgrep
+		except Exception:
+			frappe.db.rollback()
+			frappe.log_error(title=f"UAE e-invoice: could not store inbound {document.reference}")
+			continue
+		try:
+			adapter.acknowledge(document.reference)
+		except ASPError:
+			# Not fatal: the next fetch returns it again and receive() recognises it.
+			frappe.log_error(title=f"UAE e-invoice: could not acknowledge {document.reference}")
+		try:
+			process_inbound(log_name)
+			frappe.db.commit()  # nosemgrep
+		except Exception:
+			frappe.db.rollback()
+			frappe.log_error(title=f"UAE e-invoice: could not process inbound log {log_name}")
+
+
+def receive(reference: str, xml: bytes, settings=None) -> str:
+	"""Store a received document as an Inbound log. Idempotent on the ASP reference."""
+	settings = settings or frappe.get_cached_doc(SETTINGS)
+	existing = frappe.db.get_value(LOG, {"direction": "Inbound", "asp_reference": reference})
+	if existing:
+		return existing
+	log = frappe.get_doc(
+		{
+			"doctype": LOG,
+			"direction": "Inbound",
+			"status": "Received",
+			"asp_reference": reference,
+			"asp_adapter": settings.asp_adapter,
+			"environment": settings.environment,
+			"xml_sha256": hashlib.sha256(xml).hexdigest(),
+		}
+	).insert(ignore_permissions=True)
+	file = frappe.get_doc(
+		{
+			"doctype": "File",
+			"file_name": f"inbound-{log.name}.xml",
+			"content": xml,
+			"is_private": 1,
+			"attached_to_doctype": LOG,
+			"attached_to_name": log.name,
+			"attached_to_field": "xml_file",
+		}
+	).insert(ignore_permissions=True)
+	log.db_set("xml_file", file.file_url)
+	return log.name
+
+
+# Process ----------------------------------------------------------------------------
+
+
+def process_inbound(log_name: str):
+	"""Parse, validate, match and create the draft Purchase Invoice. Safe to rerun
+	(Reprocess) until a draft exists."""
+	log = frappe.get_doc(LOG, log_name)
+	if log.reference_doctype == "Purchase Invoice" and log.reference_name:
+		return  # already has its draft
+	xml = _read_xml(log)
+	try:
+		inv = parse(xml)
+	except ParseError as e:
+		log.set_status("Failed", str(e))
+		return
+
+	report = validate(xml)
+	log.db_set(
+		{
+			"document_type_code": inv.type_code,
+			"document_number": inv.number,
+			"uuid": inv.uuid,
+			"counterparty_endpoint": f"{inv.seller.endpoint_scheme}:{inv.seller.endpoint_id}",
+			"validation_passed": int(report.passed),
+			"validation_report": json.dumps(report.as_dict(), indent=1),
+		}
+	)
+
+	matcher = Matcher(inv, frappe.get_cached_doc(SETTINGS))
+	if not report.passed:
+		matcher.flag(
+			_("The received XML fails PINT AE validation: {0}").format(
+				", ".join(sorted({f.rule_id for f in report.errors}))
+			)
+		)
+	pi = matcher.build_purchase_invoice()
+	if matcher.company:
+		log.db_set("company", matcher.company)
+	notes = "\n".join(f"- {n}" for n in matcher.notes)
+
+	if pi is None:
+		log.set_status("Needs Review", review_notes=notes)
+		return
+	pi.uae_einvoice_log = log.name
+	pi.uae_einvoice_review = notes or None
+	pi.flags.ignore_permissions = True
+	pi.insert()  # draft only; never submitted here
+	if notes:
+		pi.add_comment(
+			"Comment", _("Created from e-invoice {0}. Please review:").format(log.name) + "\n" + notes
+		)
+	log.db_set({"reference_doctype": "Purchase Invoice", "reference_name": pi.name})
+	log.set_status("Needs Review" if notes else "Draft Created", review_notes=notes or None)
+
+
+def _read_xml(log) -> bytes:
+	file = frappe.get_doc("File", {"file_url": log.xml_file, "attached_to_name": log.name})
+	content = file.get_content()
+	return content if isinstance(content, bytes) else content.encode("utf-8")
+
+
+# Matching ---------------------------------------------------------------------------
+
+
+class Matcher:
+	def __init__(self, inv: EInvoice, settings):
+		self.inv = inv
+		self.settings = settings
+		self.notes: list[str] = []
+		self.company: str | None = None
+		self.supplier: str | None = None
+
+	def flag(self, note: str):
+		self.notes.append(note)
+
+	def build_purchase_invoice(self):
+		inv = self.inv
+		self.company = self.match_company()
+		self.supplier = self.match_supplier()
+		if not (self.company and self.supplier):
+			return None
+
+		existing = frappe.db.get_value(
+			"Purchase Invoice",
+			{"supplier": self.supplier, "bill_no": inv.number, "docstatus": ["<", 2]},
+		)
+		if existing:
+			self.flag(
+				_("Purchase Invoice {0} already has supplier invoice number {1}.").format(
+					existing, inv.number
+				)
+			)
+			return None
+
+		is_return = inv.type_code in CREDIT_NOTE_TYPES
+		sign = -1 if is_return else 1
+		company_row = self.settings.get_company_row(self.company)
+		pi = frappe.get_doc(
+			{
+				"doctype": "Purchase Invoice",
+				"company": self.company,
+				"supplier": self.supplier,
+				"bill_no": inv.number,
+				"bill_date": inv.issue_date,
+				"posting_date": nowdate(),
+				"due_date": inv.due_date if inv.due_date and not is_return else None,
+				"currency": inv.currency,
+				"conversion_rate": flt(inv.exchange_rate) if inv.exchange_rate else 1,
+				"is_return": int(is_return),
+				"taxes_and_charges": company_row.purchase_taxes_template if company_row else None,
+				"items": [],
+			}
+		)
+		if inv.currency != "AED" and not inv.exchange_rate:
+			self.flag(_("No exchange rate in the document; check the conversion rate."))
+		if is_return:
+			self.match_return_against(pi)
+		if not pi.taxes_and_charges:
+			self.flag(
+				_("No Purchase Taxes Template is set for {0} in {1}; taxes were not added.").format(
+					self.company, SETTINGS
+				)
+			)
+
+		for line in inv.lines:
+			row = self.line_row(line, sign)
+			if row is None:
+				return None
+			pi.append("items", row)
+
+		for ac in inv.allowances_charges:
+			if not ac.is_charge:
+				pi.discount_amount = flt(pi.discount_amount) + flt(ac.amount)
+				pi.apply_discount_on = "Net Total"
+			else:
+				self.flag(
+					_(
+						"Document-level charge {0} ({1}) was not added; add it to the taxes and charges."
+					).format(ac.amount, ac.reason or ac.reason_code or "")
+				)
+		if any(line.category.code == "AE" for line in inv.lines):
+			self.flag(_("Reverse charge supply: account for the VAT yourself (the supplier charged none)."))
+
+		matched_templates = [row.item_tax_template for row in pi.items]
+		pi.set_missing_values()
+		if pi.taxes_and_charges:
+			pi.set_taxes()
+		pi.calculate_taxes_and_totals()
+		# ERPNext only allows an item the tax templates listed on the item or its group
+		# (validate_item_tax_template) and silently swaps any other for the first allowed one.
+		for row, template, line in zip(pi.items, matched_templates, inv.lines, strict=True):
+			if template and row.item_tax_template != template:
+				self.flag(
+					_(
+						"Line {0} ({1}): the e-invoice is VAT category {2} ({3}), but item {4} only allows "
+						"template {5}, so the draft uses that. Add {3} to the item's taxes or correct the draft."
+					).format(
+						line.id, line.name, line.category.code, template, row.item_code, row.item_tax_template
+					)
+				)
+		self.compare_totals(pi)
+		return pi
+
+	# Parties ---------------------------------------------------------------------
+
+	def match_company(self) -> str | None:
+		buyer = self.inv.buyer
+		for row in self.settings.companies:
+			if not row.enabled:
+				continue
+			company = frappe.get_cached_doc("Company", row.company)
+			tin = company.get("uae_tin") or (tin_from_trn(company.tax_id) if company.tax_id else None)
+			if buyer.endpoint_scheme == "0235" and buyer.endpoint_id == tin:
+				return company.name
+			if buyer.vat_id and buyer.vat_id == company.tax_id:
+				self.flag(
+					_("Matched {0} by TRN, but the buyer endpoint {1}:{2} is not its own ({3}).").format(
+						company.name, buyer.endpoint_scheme, buyer.endpoint_id, tin
+					)
+				)
+				return company.name
+		self.flag(
+			_("Not addressed to an enabled company: buyer endpoint {0}:{1}, TRN {2}.").format(
+				buyer.endpoint_scheme, buyer.endpoint_id, buyer.vat_id or "-"
+			)
+		)
+		return None
+
+	def match_supplier(self) -> str | None:
+		seller = self.inv.seller
+		candidates = []
+		if seller.endpoint_id:
+			candidates.append(
+				{
+					"uae_peppol_endpoint": seller.endpoint_id,
+					"uae_peppol_scheme": seller.endpoint_scheme or "0235",
+				}
+			)
+		if seller.vat_id:
+			candidates.append({"tax_id": seller.vat_id})
+		if seller.tax_registration_id:
+			candidates.append({"uae_tin": seller.tax_registration_id})
+		for filters in candidates:
+			names = frappe.get_all("Supplier", filters={**filters, "disabled": 0}, pluck="name")
+			if len(names) == 1:
+				return names[0]
+			if len(names) > 1:
+				self.flag(
+					_("Several suppliers match {0}: {1}. Keep only one.").format(filters, ", ".join(names))
+				)
+				return None
+		self.flag(
+			_(
+				"No supplier matches {0} (endpoint {1}:{2}, TRN {3}). Create the supplier or set its Peppol "
+				"Endpoint ID or Tax ID, then click Reprocess."
+			).format(seller.name, seller.endpoint_scheme, seller.endpoint_id, seller.vat_id or "-")
+		)
+		return None
+
+	def match_return_against(self, pi):
+		for preceding in self.inv.preceding_invoices:
+			original = frappe.db.get_value(
+				"Purchase Invoice",
+				{"supplier": self.supplier, "bill_no": preceding.id, "docstatus": 1, "is_return": 0},
+			)
+			if original:
+				pi.return_against = original
+				return
+		refs = ", ".join(p.id for p in self.inv.preceding_invoices) or _("none given")
+		self.flag(
+			_("Credit note: no submitted Purchase Invoice found for the original invoice ({0}).").format(refs)
+		)
+
+	# Lines -----------------------------------------------------------------------
+
+	def line_row(self, line, sign: int) -> dict | None:
+		item_code, how = self.match_item(line)
+		if not item_code:
+			fallback = self.settings.inbound_fallback_item
+			if not fallback:
+				self.flag(
+					_(
+						"Line {0} ({1}): no matching item and no Fallback Item in Settings; no draft was created."
+					).format(line.id, line.name)
+				)
+				return None
+			item_code, how = fallback, "fallback"
+			self.flag(
+				_("Line {0} ({1}): no matching item, used fallback item {2}. Check the item.").format(
+					line.id, line.name, fallback
+				)
+			)
+
+		uom = self.match_uom(line, item_code)
+		row = {
+			"item_code": item_code,
+			"item_name": line.name or None,
+			"description": line.description or line.name,
+			"qty": flt(line.quantity) * sign,
+			"rate": flt(line.net_price) / flt(line.base_quantity or 1),
+			"uom": uom,
+			"item_tax_template": self.match_tax_template(line),
+		}
+		if how == "fallback":
+			row["item_name"] = (line.name or item_code)[:140]
+		return {k: v for k, v in row.items() if v is not None}
+
+	def match_item(self, line) -> tuple[str | None, str]:
+		if line.seller_item_id:
+			item = frappe.db.get_value(
+				"Item Supplier",
+				{"supplier": self.supplier, "supplier_part_no": line.seller_item_id},
+				"parent",
+			)
+			if item:
+				return item, "supplier part number"
+		if line.gtin:
+			item = frappe.db.get_value("Item Barcode", {"barcode": line.gtin}, "parent")
+			if item:
+				return item, "GTIN"
+		return None, ""
+
+	def match_uom(self, line, item_code: str) -> str | None:
+		if line.unit_code:
+			uoms = frappe.get_all("UOM", filters={"uae_unece_code": line.unit_code}, pluck="name")
+			if len(uoms) == 1:
+				return uoms[0]
+		self.flag(
+			_("Line {0} ({1}): unit code {2} has no matching UOM; the item's default unit was used.").format(
+				line.id, line.name, line.unit_code or "-"
+			)
+		)
+		return None
+
+	def match_tax_template(self, line) -> str | None:
+		category = line.category
+		templates = frappe.get_all(
+			"Item Tax Template",
+			filters={"company": self.company, "uae_vat_category": category.code, "disabled": 0},
+			pluck="name",
+		)
+		for name in templates:
+			rates = {
+				flt(r.tax_rate)
+				for r in frappe.get_all(
+					"Item Tax Template Detail", filters={"parent": name}, fields=["tax_rate"]
+				)
+			}
+			# AE lines carry the standard rate in the XML but no VAT; the template is 0%.
+			expected = 0 if category.code in ("Z", "E", "O", "AE") else flt(category.percent)
+			if not rates or expected in rates:
+				return name
+		self.flag(
+			_("Line {0} ({1}): no Item Tax Template for VAT category {2} at {3}%.").format(
+				line.id,
+				line.name,
+				category.code or "-",
+				category.percent if category.percent is not None else "-",
+			)
+		)
+		return None
+
+	# Totals ----------------------------------------------------------------------
+
+	def compare_totals(self, pi):
+		sign = -1 if pi.is_return else 1
+		expected = flt(self.inv.totals.tax_inclusive) * sign
+		if abs(flt(pi.grand_total) - expected) > TOTAL_TOLERANCE:
+			self.flag(
+				_("Total with VAT differs: draft {0}, e-invoice {1}. Check taxes and prices.").format(
+					flt(pi.grand_total), expected
+				)
+			)
+		expected_tax = flt(self.inv.tax_amount) * sign
+		if abs(flt(pi.total_taxes_and_charges) - expected_tax) > TOTAL_TOLERANCE:
+			self.flag(
+				_("VAT differs: draft {0}, e-invoice {1}.").format(
+					flt(pi.total_taxes_and_charges), expected_tax
+				)
+			)

@@ -34,7 +34,10 @@ fixtures = [
 # Desk assets
 # -----------
 
-doctype_js = {"Sales Invoice": "public/js/sales_invoice.js"}
+doctype_js = {
+	"Sales Invoice": "public/js/sales_invoice.js",
+	"Purchase Invoice": "public/js/purchase_invoice.js",
+}
 
 # Document events
 # ---------------
@@ -56,6 +59,7 @@ scheduler_events = {
 		"*/5 * * * *": [
 			"uae_einvoice.einvoice.jobs.retry_due",
 			"uae_einvoice.einvoice.jobs.poll_statuses",
+			"uae_einvoice.einvoice.inbound.pull_inbound",
 		],
 	},
 }

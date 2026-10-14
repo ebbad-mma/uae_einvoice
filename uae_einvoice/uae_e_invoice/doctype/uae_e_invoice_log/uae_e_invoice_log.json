@@ -14,6 +14,7 @@
   "reference_name",
   "company",
   "uuid",
+  "document_number",
   "section_asp",
   "asp_adapter",
   "environment",
@@ -29,6 +30,7 @@
   "validation_report",
   "section_errors",
   "error_message",
+  "review_notes",
   "column_break_errors",
   "retry_count",
   "next_retry_at",
@@ -53,12 +55,13 @@
   },
   {
    "default": "Queued",
+   "description": "Outbound: Queued, Validated, Submitted, Accepted, Rejected, Failed. Inbound: Received, Needs Review, Draft Created, Failed.",
    "fieldname": "status",
    "fieldtype": "Select",
    "in_list_view": 1,
    "in_standard_filter": 1,
    "label": "Status",
-   "options": "Queued\nValidated\nSubmitted\nAccepted\nRejected\nFailed",
+   "options": "Queued\nValidated\nSubmitted\nAccepted\nRejected\nFailed\nReceived\nNeeds Review\nDraft Created",
    "reqd": 1,
    "search_index": 1
   },
@@ -102,6 +105,14 @@
    "fieldname": "uuid",
    "fieldtype": "Data",
    "label": "UUID (BTAE-07)",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "description": "Inbound: the supplier's invoice number (IBT-001).",
+   "fieldname": "document_number",
+   "fieldtype": "Data",
+   "label": "Document Number",
    "read_only": 1,
    "search_index": 1
   },
@@ -192,6 +203,13 @@
    "read_only": 1
   },
   {
+   "description": "Inbound: everything that could not be matched and needs a person to check.",
+   "fieldname": "review_notes",
+   "fieldtype": "Long Text",
+   "label": "Review Notes",
+   "read_only": 1
+  },
+  {
    "fieldname": "column_break_errors",
    "fieldtype": "Column Break"
   },
@@ -252,7 +270,7 @@
   }
  ],
  "links": [],
- "modified": "2026-10-14 12:00:00.000000",
+ "modified": "2026-10-14 18:30:00.000000",
  "modified_by": "Administrator",
  "module": "UAE E-Invoice",
  "name": "UAE E-Invoice Log",
@@ -299,7 +317,7 @@
   }
  ],
  "row_format": "Dynamic",
- "search_fields": "reference_name,asp_reference,uuid",
+ "search_fields": "reference_name,asp_reference,uuid,document_number",
  "show_title_field_in_link": 0,
  "sort_field": "creation",
  "sort_order": "DESC",

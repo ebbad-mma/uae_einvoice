@@ -1,0 +1,298 @@
+"""Inbound: received PINT AE documents -> draft Purchase Invoices, never submitted."""
+
+from datetime import date
+from decimal import Decimal as D
+from unittest.mock import patch
+
+import frappe
+
+from uae_einvoice.asp.mock import queue_inbound, reset_mock_state
+from uae_einvoice.compat import get_test_case_class
+from uae_einvoice.einvoice import api, inbound
+from uae_einvoice.einvoice.model import (
+	Address,
+	EInvoice,
+	Line,
+	Party,
+	PaymentMeans,
+	PrecedingInvoice,
+	TaxCategory,
+	TaxSubtotal,
+	Totals,
+)
+from uae_einvoice.einvoice.serializer import to_xml
+from uae_einvoice.einvoice.validation import validate
+from uae_einvoice.tests import world as w
+from uae_einvoice.tests.bootstrap import COMPANY_TRN
+
+TestCase = get_test_case_class()
+LOG = "UAE E-Invoice Log"
+S5, Z0 = TaxCategory("S", D(5)), TaxCategory("Z", D(0))
+_counter = iter(range(1, 10_000))
+
+
+def line(item_id, name, qty, price, category=S5, gtin=None, unit="H87"):
+	net = D(qty) * D(price)
+	vat = (net * (category.percent or 0) / 100).quantize(D("0.01"))
+	return Line(
+		id="0",
+		quantity=D(qty),
+		unit_code=unit,
+		net_amount=net,
+		name=name,
+		description=f"{name} from supplier",
+		category=category,
+		net_price=D(price),
+		gross_price=D(price),
+		price_discount=D(0),
+		amount_aed=net + vat,
+		vat_aed=vat,
+		seller_item_id=item_id,
+		gtin=gtin,
+	)
+
+
+def document(
+	lines,
+	type_code="380",
+	number=None,
+	seller_trn=w.SUPPLIER_TRN,
+	buyer_tin=COMPANY_TRN[:10],
+	buyer_trn=COMPANY_TRN,
+	preceding=None,
+):
+	"""A PINT AE document from our test supplier to our test company."""
+	for i, ln in enumerate(lines, 1):
+		ln.id = str(i)
+	subtotals = {}
+	for ln in lines:
+		key = (ln.category.code, ln.category.percent)
+		st = subtotals.setdefault(key, TaxSubtotal(D(0), D(0), ln.category))
+		st.taxable_amount += ln.net_amount
+		st.tax_amount += ln.vat_aed or 0
+	net = sum((ln.net_amount for ln in lines), D(0))
+	tax = sum((st.tax_amount for st in subtotals.values()), D(0))
+	is_cn = type_code in ("381", "81")
+	return EInvoice(
+		type_code=type_code,
+		number=number or f"SUP-INV-{next(_counter):04d}-{frappe.generate_hash(length=4)}",
+		uuid=frappe.generate_hash(length=8) + "-0000-4000-8000-000000000000",
+		issue_date=date.today(),
+		due_date=None if is_cn else date.today(),
+		currency="AED",
+		transaction_flags="00000000",
+		seller=Party(
+			name=w.SUPPLIER,
+			endpoint_id=seller_trn[:10],
+			address=Address("Industrial Area 1", "Sharjah", "SHJ", "AE"),
+			vat_id=seller_trn,
+			legal_id="CN-9999999",
+			legal_id_type="TL",
+			legal_authority="Sharjah Economic Development Department",
+		),
+		buyer=Party(
+			name=w.COMPANY,
+			endpoint_id=buyer_tin,
+			address=Address("Sheikh Zayed Road", "Dubai", "DXB", "AE"),
+			vat_id=buyer_trn,
+			legal_id="CN-1234567",
+			legal_id_type="TL",
+			legal_authority="Dubai Economy and Tourism",
+		),
+		tax_amount=tax,
+		subtotals=list(subtotals.values()),
+		totals=Totals(line_extension=net, tax_exclusive=net, tax_inclusive=net + tax, payable=net + tax),
+		lines=lines,
+		payment_means=[] if is_cn else [PaymentMeans("30", account_id="AE070331234567890123456")],
+		preceding_invoices=preceding or [],
+		credit_reason_code="DL8.61.1.D" if is_cn else None,
+	)
+
+
+class TestInbound(TestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		w.setup_world()
+
+	def setUp(self):
+		reset_mock_state()
+		settings = frappe.get_single("UAE E-Invoice Settings")
+		settings.update(
+			{"enabled": 1, "pull_inbound": 1, "mock_scenario": "Accept", "inbound_fallback_item": None}
+		)
+		settings.save()
+
+	def tearDown(self):
+		settings = frappe.get_single("UAE E-Invoice Settings")
+		settings.update({"enabled": 0, "pull_inbound": 0, "inbound_fallback_item": None})
+		settings.save()
+
+	def receive(self, inv, reference=None, must_be_valid=True):
+		xml = to_xml(inv)
+		if must_be_valid:
+			self.assertTrue(validate(xml).passed)  # the test documents themselves are valid PINT AE
+		name = inbound.receive(reference or f"IN-{inv.number}", xml)
+		inbound.process_inbound(name)
+		log = frappe.get_doc(LOG, name)
+		pi = frappe.get_doc("Purchase Invoice", log.reference_name) if log.reference_name else None
+		return log, pi
+
+	def test_fully_matched_creates_clean_draft(self):
+		inv = document(
+			[
+				line(w.SUPPLIER_PART_NO, "Goods", 3, 100),  # by supplier part number
+				line(None, "Phone", 1, 500, gtin=w.PURCHASE_GTIN),  # by GTIN
+			]
+		)
+		log, pi = self.receive(inv)
+		self.assertEqual(log.status, "Draft Created", log.review_notes)
+		self.assertFalse(log.review_notes)
+		self.assertEqual(pi.docstatus, 0)  # never submitted
+		self.assertEqual((pi.supplier, pi.bill_no), (w.SUPPLIER, inv.number))
+		self.assertEqual([r.item_code for r in pi.items], [w.ITEM_GOODS, w.ITEM_PURCHASED_GTIN])
+		self.assertEqual(pi.grand_total, 840)
+		self.assertEqual(pi.uae_einvoice_log, log.name)
+		self.assertEqual(log.document_number, inv.number)
+
+	def test_unknown_supplier_is_flagged_and_can_be_reprocessed(self):
+		trn = "100888888800003"
+		log, pi = self.receive(document([line(w.SUPPLIER_PART_NO, "Goods", 1, 100)], seller_trn=trn))
+		self.assertIsNone(pi)
+		self.assertEqual(log.status, "Needs Review")
+		self.assertIn(trn, log.review_notes)
+		self.assertFalse(frappe.db.exists("Supplier", {"tax_id": trn}))  # never created automatically
+
+		supplier = frappe.get_doc(
+			{
+				"doctype": "Supplier",
+				"supplier_name": "_UAE New Supplier",
+				"supplier_type": "Company",
+				"tax_id": trn,
+			}
+		).insert()
+		self.assertEqual(api.reprocess_inbound(log.name), "Needs Review")  # item not mapped for this supplier
+		log.reload()
+		pi = frappe.get_doc("Purchase Invoice", log.reference_name) if log.reference_name else None
+		self.assertIsNone(pi)
+		self.assertIn("no matching item", log.review_notes)
+		supplier.delete()
+
+	def test_unknown_item_uses_fallback_and_is_flagged(self):
+		frappe.db.set_single_value("UAE E-Invoice Settings", "inbound_fallback_item", w.ITEM_SERVICE)
+		log, pi = self.receive(document([line("UNKNOWN-1", "Mystery part", 2, 50)]))
+		self.assertEqual(log.status, "Needs Review")
+		self.assertEqual(pi.docstatus, 0)
+		self.assertEqual(pi.items[0].item_code, w.ITEM_SERVICE)
+		self.assertEqual(pi.items[0].description, "Mystery part from supplier")
+		self.assertIn("fallback item", pi.uae_einvoice_review)
+
+	def test_unknown_item_without_fallback_creates_no_draft(self):
+		log, pi = self.receive(document([line("UNKNOWN-1", "Mystery part", 2, 50)]))
+		self.assertIsNone(pi)
+		self.assertIn("no Fallback Item", log.review_notes)
+
+	def test_unknown_unit_is_flagged(self):
+		log, pi = self.receive(document([line(w.SUPPLIER_PART_NO, "Goods", 1, 100, unit="XZZ")]))
+		self.assertIsNotNone(pi)
+		self.assertIn("unit code XZZ", log.review_notes)
+
+	def test_tax_category_without_template_is_flagged(self):
+		# Margin scheme (N) has no Item Tax Template in the test company. A lone N line is
+		# not valid PINT AE on its own, which does not matter here: inbound flags that too.
+		inv = document([line(w.SUPPLIER_PART_NO, "Goods", 1, 100, category=TaxCategory("N", D(5)))])
+		log, pi = self.receive(inv, must_be_valid=False)
+		self.assertIsNotNone(pi)
+		self.assertIn("VAT category N", log.review_notes)
+
+	def test_zero_rated_line_uses_zero_template_when_item_allows_it(self):
+		log, pi = self.receive(document([line(w.SUPPLIER_PART_NO_MIXED, "Mixed", 2, 100, category=Z0)]))
+		self.assertEqual(log.status, "Draft Created", log.review_notes)
+		self.assertEqual(pi.items[0].item_tax_template, w.TEMPLATE["Z"])
+		self.assertEqual(pi.grand_total, 200)
+
+	def test_zero_rated_line_on_standard_only_item_is_flagged(self):
+		"""ERPNext swaps the template for the item's own; the draft then charges VAT."""
+		log, pi = self.receive(document([line(w.SUPPLIER_PART_NO, "Goods", 2, 100, category=Z0)]))
+		self.assertEqual(log.status, "Needs Review")
+		self.assertEqual(pi.items[0].item_tax_template, w.TEMPLATE["S"])
+		self.assertIn("only allows template", log.review_notes)
+		self.assertIn("VAT differs", log.review_notes)
+
+	def test_duplicate_bill_is_not_created_twice(self):
+		inv = document([line(w.SUPPLIER_PART_NO, "Goods", 1, 100)])
+		self.receive(inv, reference="IN-A")
+		log, pi = self.receive(inv, reference="IN-B")  # same document, new ASP reference
+		self.assertIsNone(pi)
+		self.assertIn("already has supplier invoice number", log.review_notes)
+
+	def test_same_reference_is_stored_once(self):
+		inv = document([line(w.SUPPLIER_PART_NO, "Goods", 1, 100)])
+		xml = to_xml(inv)
+		self.assertEqual(inbound.receive("IN-SAME", xml), inbound.receive("IN-SAME", xml))
+
+	def test_not_addressed_to_us(self):
+		inv = document(
+			[line(w.SUPPLIER_PART_NO, "Goods", 1, 100)], buyer_tin="1999999999", buyer_trn="199999999900003"
+		)
+		log, pi = self.receive(inv)
+		self.assertIsNone(pi)
+		self.assertIn("Not addressed to an enabled company", log.review_notes)
+
+	def test_our_trn_with_foreign_endpoint_is_flagged(self):
+		log, pi = self.receive(document([line(w.SUPPLIER_PART_NO, "Goods", 1, 100)], buyer_tin="1999999999"))
+		self.assertEqual(pi.company, w.COMPANY)
+		self.assertIn("Matched", log.review_notes)
+		self.assertIn("is not its own", log.review_notes)
+
+	def test_credit_note_becomes_draft_return(self):
+		original_doc = document([line(w.SUPPLIER_PART_NO, "Goods", 3, 100)])
+		_, original = self.receive(original_doc)
+		original.submit()
+		cn = document(
+			[line(w.SUPPLIER_PART_NO, "Goods", 1, 100)],
+			type_code="381",
+			preceding=[PrecedingInvoice(original_doc.number, date.today())],
+		)
+		log, pi = self.receive(cn)
+		self.assertEqual(log.status, "Draft Created", log.review_notes)
+		self.assertEqual((pi.is_return, pi.return_against, pi.docstatus), (1, original.name, 0))
+		self.assertEqual(pi.items[0].qty, -1)
+		self.assertEqual(pi.grand_total, -105)
+
+	def test_unreadable_document_fails(self):
+		name = inbound.receive("IN-BROKEN", b"<not-ubl/>")
+		inbound.process_inbound(name)
+		self.assertEqual(frappe.db.get_value(LOG, name, "status"), "Failed")
+
+	def test_pull_stores_then_acknowledges(self):
+		inv = document([line(w.SUPPLIER_PART_NO, "Goods", 1, 100)])
+		queue_inbound("IN-PULL-1", to_xml(inv))
+		order = []
+		real_receive = inbound.receive
+
+		def tracking_receive(*args, **kwargs):
+			order.append("stored")
+			return real_receive(*args, **kwargs)
+
+		with (
+			patch.object(inbound, "receive", tracking_receive),
+			patch(
+				"uae_einvoice.asp.mock.MockASPAdapter.acknowledge",
+				lambda self, ref: order.append("acknowledged"),
+			),
+			patch.object(inbound.frappe.db, "commit"),
+		):
+			inbound.pull_inbound()
+		self.assertEqual(order, ["stored", "acknowledged"])
+		log = frappe.get_doc(LOG, {"direction": "Inbound", "asp_reference": "IN-PULL-1"})
+		self.assertEqual(log.status, "Draft Created", log.review_notes)
+
+	def test_reprocess_needs_manager(self):
+		log, _ = self.receive(document([line("UNKNOWN-1", "Mystery part", 1, 10)]))
+		frappe.set_user("Guest")
+		try:
+			with self.assertRaises(frappe.PermissionError):
+				api.reprocess_inbound(log.name)
+		finally:
+			frappe.set_user("Administrator")

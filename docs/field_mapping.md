@@ -284,6 +284,11 @@ The inbound direction uses the same table in reverse. Only the matching rules ar
 
 Inbound documents are validated with the same validators and stored on the log, whatever the result.
 
+Found while implementing inbound:
+
+- **ERPNext overrides the tax template.** ERPNext only allows an item the Item Tax Templates listed on the item or its group, and silently replaces any other with the first allowed one (`validate_item_tax_template`). A zero-rated purchase of an item set up as standard-rated therefore lands on the draft at 5%. Inbound does not fight this: it flags the line ("item X only allows template Y") together with the VAT difference. The fix is to add the zero-rated template to the item.
+- **Matched by TRN, wrong endpoint.** A document whose buyer TRN is ours but whose endpoint is not is processed, and the mismatch is flagged.
+
 ## 13. Custom fields this implies
 
 TRN is **not** listed as a new field: Company, Customer and Supplier already have the standard `tax_id` field on v15 and v16 (Q-1).

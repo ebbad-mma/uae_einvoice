@@ -2,13 +2,14 @@ import frappe
 from frappe.model.document import Document
 from frappe.utils import now_datetime
 
-TERMINAL_STATUSES = ("Accepted", "Rejected", "Failed")
+TERMINAL_STATUSES = ("Accepted", "Rejected", "Failed", "Draft Created")
 
 # Timestamp field set when the log enters each status.
 STATUS_TIMESTAMP = {
 	"Queued": "queued_at",
 	"Validated": "validated_at",
 	"Submitted": "submitted_at",
+	"Received": "queued_at",
 }
 
 
