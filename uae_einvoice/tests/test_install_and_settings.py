@@ -27,17 +27,31 @@ class TestInstall(TestCase):
 	def test_role_exists(self):
 		self.assertTrue(frappe.db.exists("Role", "E-Invoice Manager"))
 
-	def test_uom_codes_seeded(self):
-		for uom, code in STANDARD_UOM_CODES.items():
-			if frappe.db.exists("UOM", uom):
-				self.assertEqual(frappe.db.get_value("UOM", uom, "uae_unece_code"), code, uom)
+	def ensure_uom(self, name, code=None):
+		if frappe.db.exists("UOM", name):
+			frappe.delete_doc("UOM", name, force=True)
+		return frappe.get_doc({"doctype": "UOM", "uom_name": name, "uae_unece_code": code}).insert()
 
-	def test_seed_does_not_overwrite_user_value(self):
+	def test_new_standard_uom_gets_code(self):
+		"""Covers UOMs created later, e.g. by ERPNext's setup wizard."""
+		self.assertEqual(self.ensure_uom("Box").uae_unece_code, "XBX")
+
+	def test_explicit_code_kept_on_insert(self):
+		self.assertEqual(self.ensure_uom("Box", "XBX").uae_unece_code, "XBX")
+		self.assertEqual(self.ensure_uom("Nos", "C62").uae_unece_code, "C62")
+
+	def test_seed_fills_empty_and_keeps_user_value(self):
 		from uae_einvoice.install import seed_uom_codes
 
-		frappe.db.set_value("UOM", "Nos", "uae_unece_code", "C62")
+		self.ensure_uom("Box")
+		frappe.db.set_value("UOM", "Box", "uae_unece_code", None)
+		self.ensure_uom("Nos", "C62")
 		seed_uom_codes()
+		self.assertEqual(frappe.db.get_value("UOM", "Box", "uae_unece_code"), "XBX")
 		self.assertEqual(frappe.db.get_value("UOM", "Nos", "uae_unece_code"), "C62")
+
+	def test_unknown_uom_gets_no_code(self):
+		self.assertFalse(self.ensure_uom("_Test UAE Odd Unit").uae_unece_code)
 
 	def test_settings_permissions(self):
 		roles = {p.role for p in frappe.get_meta(SETTINGS).permissions if p.write}

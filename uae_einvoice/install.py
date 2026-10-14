@@ -22,3 +22,11 @@ def seed_uom_codes():
 			frappe.db.set_value(
 				"UOM", row.name, "uae_unece_code", STANDARD_UOM_CODES[row.name], update_modified=False
 			)
+
+
+def set_default_uom_code(doc, method=None):
+	"""UOM before_insert. ERPNext creates its standard UOMs in the setup wizard, which runs
+	after this app is installed, so the install-time seed alone would miss them.
+	doc.name is not set yet in before_insert, so match on uom_name."""
+	if not doc.get("uae_unece_code") and doc.uom_name in STANDARD_UOM_CODES:
+		doc.uae_unece_code = STANDARD_UOM_CODES[doc.uom_name]

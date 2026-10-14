@@ -143,3 +143,23 @@ The document served at
 (downloaded 2026-10-14, SHA-256 `f84f452ae1fe9db6cf7af9bb894e5652c72f08fff44018208f9e9874f5b061bf`) states on its cover "Version V 1.1, Date: 01 June 2026". The file name and URL still say V1.0 / 23 Feb 2026, which makes it hard to tell which version a reader has.
 
 **Request:** Publish each version under its own file name, or keep a version history on the e-invoicing page.
+
+---
+
+## 10. Official example that fails the UBL 2.1 schema
+
+`trn-creditnote/example/Volume-discount-credit-note.xml` does not validate against `UBL-CreditNote-2.1.xsd`. Inside `cac:CreditNoteLine`, lines 181 to 190 place `cac:DiscrepancyResponse` before `cac:OrderLineReference`:
+
+```xml
+	<cac:DiscrepancyResponse>
+		<cbc:ResponseCode>VD</cbc:ResponseCode>
+		<cbc:Description>Volume discount</cbc:Description>
+	</cac:DiscrepancyResponse>
+		<cac:OrderLineReference>
+```
+
+The schema sequence for `CreditNoteLineType` is `... InvoicePeriod, OrderLineReference, DiscrepancyResponse, DespatchLineReference ...`, so the schema validator reports: "Element OrderLineReference: This element is not expected." All 29 other 1.0.4 examples pass both the schema and the two Schematrons.
+
+**Our interpretation:** the schema is authoritative. Our volume-discount credit notes follow the schema order. We test against a corrected copy of this example.
+
+**Request:** Correct the element order in the example.

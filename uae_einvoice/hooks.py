@@ -31,6 +31,7 @@ doc_events = {
 	"Company": {"validate": "uae_einvoice.validators.validate_company"},
 	"Customer": {"validate": "uae_einvoice.validators.validate_party"},
 	"Supplier": {"validate": "uae_einvoice.validators.validate_party"},
+	"UOM": {"before_insert": "uae_einvoice.install.set_default_uom_code"},
 }
 
 # ASP adapters
