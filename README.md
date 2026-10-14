@@ -27,12 +27,15 @@ The app is developed against two benches, one per supported version:
 
 In each bench, `apps/uae_einvoice` is a symlink to this repository, installed with `uv pip install -e`.
 
-Run the tests on a site of each bench:
+The test sites are `uae15.localhost` and `uae16.localhost`. Start the Redis servers both benches need (safe to run repeatedly, for example after a reboot), then run the tests on each site:
 
 ```bash
-bench --site <site> set-config allow_tests true
-bench --site <site> run-tests --app uae_einvoice
+scripts/start-test-env.sh          # --stop to shut them down again
+cd ~/projects/uae-v15 && bench --site uae15.localhost run-tests --app uae_einvoice
+cd ~/projects/uae-v16 && bench --site uae16.localhost run-tests --app uae_einvoice
 ```
+
+On a fresh site, first run `bench --site <site> set-config allow_tests true`. The first test run sets the site up as a UAE company through the setup wizard (`uae_einvoice/tests/bootstrap.py`).
 
 ## ASP adapters
 

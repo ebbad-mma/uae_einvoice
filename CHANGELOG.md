@@ -12,6 +12,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Blocks with clear messages: reverse charge without GTIN, UOM without code, VAT rounding over 0.02, non-VAT tax rows, advances, Grand Total discounts, debit notes, write-offs.
 - Tests: serializer golden tests against official examples; end-to-end mapping tests on real invoices for every v1 scenario; later scenarios as skipped tests. Test sites are bootstrapped through the setup wizard as a UAE company.
 
+- Golden files for 11 ERPNext-built scenarios, normalised (names, dates, UUIDs) and shared by v15 and v16.
+- Pre-send check on the VAT ERPNext actually computed per line: blocks zero-rated, exempt, out-of-scope and reverse-charge lines that carry VAT, and standard lines not at 5%, naming the item and tax row.
+- `docs/upstream_issues.md`: reproduction of ERPNext's UAE templates charging 5% on zero-rated items.
+- `scripts/start-test-env.sh`: starts the Redis servers both benches need for tests.
+
 ### Fixed
 - UOM codes were not seeded for UOMs created after install (v16) or by the v15 setup wizard (`db_insert`).
 - App scaffold (`uae_einvoice`) for Frappe/ERPNext v15 and v16, installable on both.

@@ -20,6 +20,7 @@ from uae_einvoice.einvoice.mapping import (
 )
 from uae_einvoice.einvoice.serializer import to_xml
 from uae_einvoice.einvoice.validation import validate
+from uae_einvoice.tests import golden
 from uae_einvoice.tests import world as w
 
 TestCase = get_test_case_class()
@@ -32,9 +33,13 @@ class MappingTestCase(TestCase):
 		super().setUpClass()
 		w.setup_world()
 
-	def assert_valid(self, inv):
-		report = validate(to_xml(inv))
+	def assert_valid(self, inv, golden_name: str | None = None):
+		xml = to_xml(inv)
+		report = validate(xml)
 		self.assertTrue(report.passed, [f"{f.rule_id}: {f.message}" for f in report.errors])
+		if golden_name:
+			difference = golden.check(golden_name, xml)
+			self.assertIsNone(difference, f"\n{difference}")
 		return report
 
 	def assert_blocked(self, si, *fragments):
@@ -53,7 +58,7 @@ class TestTaxInvoices(MappingTestCase):
 			apply_discount_on="Net Total",
 		)
 		inv = build(si)
-		self.assert_valid(inv)
+		self.assert_valid(inv, "standard_rated_discounts")
 		self.assertEqual(inv.type_code, "380")
 		self.assertEqual(inv.transaction_flags, "00000000")
 		self.assertEqual(inv.totals.line_extension, D("520.00"))
@@ -71,14 +76,14 @@ class TestTaxInvoices(MappingTestCase):
 			w.CUSTOMER_ONBOARDED, [(w.ITEM_GOODS, 1, 100), (w.ITEM_GOODS, 2, 40), (w.ITEM_SERVICE, 5, 12.5)]
 		)
 		inv = build(si)
-		self.assert_valid(inv)
+		self.assert_valid(inv, "multi_line_same_item")
 		self.assertEqual([line.vat_aed for line in inv.lines][:2], [D("5.00"), D("4.00")])
 		# 62.50 x 5% = 3.125: rounded with the site's rounding method, like ERPNext's own total.
 		self.assertEqual(sum(line.vat_aed for line in inv.lines), D(str(si.base_total_taxes_and_charges)))
 
 	def test_zero_rated(self):
 		inv = build(w.make_invoice(w.CUSTOMER_ONBOARDED, [("_UAE Item Z", 2, 500)]))
-		self.assert_valid(inv)
+		self.assert_valid(inv, "zero_rated")
 		self.assertEqual(inv.type_code, "380")
 		self.assertEqual(
 			[(s.category.code, s.category.percent, s.tax_amount) for s in inv.subtotals], [("Z", D(0), D(0))]
@@ -86,7 +91,7 @@ class TestTaxInvoices(MappingTestCase):
 
 	def test_standard_and_exempt_lines(self):
 		inv = build(w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_SERVICE, 1, 100), ("_UAE Item E", 1, 300)]))
-		self.assert_valid(inv)
+		self.assert_valid(inv, "standard_and_exempt")
 		self.assertEqual(inv.type_code, "380")
 		exempt = inv.lines[1]
 		self.assertIsNone(exempt.vat_aed)  # ibr-163-ae
@@ -94,7 +99,7 @@ class TestTaxInvoices(MappingTestCase):
 
 	def test_buyer_not_on_einvoicing(self):
 		inv = build(w.make_invoice(w.CUSTOMER_NOT_ONBOARDED, [(w.ITEM_SERVICE, 1, 100)]))
-		self.assert_valid(inv)
+		self.assert_valid(inv, "buyer_not_onboarded")
 		self.assertEqual((inv.buyer.endpoint_scheme, inv.buyer.endpoint_id), ("0235", ENDPOINT_NOT_ONBOARDED))
 		self.assertEqual(inv.buyer.identifier, "1005555555")
 
@@ -102,7 +107,7 @@ class TestTaxInvoices(MappingTestCase):
 class TestCommercialInvoices(MappingTestCase):
 	def test_exempt_and_out_of_scope_only_is_480(self):
 		inv = build(w.make_invoice(w.CUSTOMER_ONBOARDED, [("_UAE Item E", 1, 300), ("_UAE Item O", 1, 50)]))
-		self.assert_valid(inv)
+		self.assert_valid(inv, "commercial_480")
 		self.assertEqual(inv.type_code, "480")
 
 	def test_override_is_still_validated(self):
@@ -114,7 +119,7 @@ class TestCommercialInvoices(MappingTestCase):
 class TestReverseCharge(MappingTestCase):
 	def test_reverse_charge(self):
 		inv = build(w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_RCM, 10, 1000)]))
-		self.assert_valid(inv)
+		self.assert_valid(inv, "reverse_charge")
 		line = inv.lines[0]
 		self.assertEqual((line.category.code, line.category.percent, line.vat_aed), ("AE", D(5), D(0)))
 		self.assertEqual(line.gtin, w.GTIN)
@@ -131,7 +136,7 @@ class TestExports(MappingTestCase):
 			w.CUSTOMER_FOREIGN, [("_UAE Item Z", 5000, 49.75, 50)], currency="USD", conversion_rate=3.6725
 		)
 		inv = build(si)
-		self.assert_valid(inv)
+		self.assert_valid(inv, "export_usd")
 		self.assertEqual(inv.transaction_flags, "00000001")
 		self.assertEqual((inv.buyer.endpoint_id, inv.tax_currency), (ENDPOINT_EXPORT, "AED"))
 		self.assertEqual(inv.exchange_rate, D("3.672500"))
@@ -144,7 +149,7 @@ class TestCreditNotes(MappingTestCase):
 	def test_partial_credit_note(self):
 		original = w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_GOODS, 3, 100), (w.ITEM_SERVICE, 1, 250)])
 		inv = build(w.make_return(original, [(w.ITEM_GOODS, 1)]))
-		self.assert_valid(inv)
+		self.assert_valid(inv, "credit_note_partial_381")
 		self.assertEqual(inv.type_code, "381")
 		self.assertEqual(inv.preceding_invoices[0].id, original.name)
 		self.assertEqual((inv.lines[0].quantity, inv.totals.payable), (D(1), D("105.00")))
@@ -152,14 +157,14 @@ class TestCreditNotes(MappingTestCase):
 	def test_volume_discount_credit_note(self):
 		original = w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_SERVICE, 10, 100)])
 		inv = build(w.make_return(original, reason="VD"))
-		self.assert_valid(inv)
+		self.assert_valid(inv, "credit_note_volume_discount")
 		self.assertEqual(inv.credit_reason_code, "VD")
 		self.assertEqual(inv.preceding_invoices, [])  # ibr-055-ae forbids it for VD
 
 	def test_commercial_credit_note_is_81(self):
 		original = w.make_invoice(w.CUSTOMER_ONBOARDED, [("_UAE Item E", 1, 300)])
 		inv = build(w.make_return(original))
-		self.assert_valid(inv)
+		self.assert_valid(inv, "credit_note_commercial_81")
 		self.assertEqual(inv.type_code, "81")
 
 	def test_credit_note_without_reason_is_blocked(self):
@@ -223,6 +228,83 @@ class TestBlocked(MappingTestCase):
 		finally:
 			frappe.db.set_value("Customer", w.CUSTOMER_NOT_ONBOARDED, "uae_einvoice_not_applicable", 0)
 			frappe.clear_document_cache("Customer", w.CUSTOMER_NOT_ONBOARDED)
+
+
+class TestErpnextUaeTemplates(MappingTestCase):
+	"""docs/upstream_issues.md 1: ERPNext's own UAE templates, invoice with explicit tax rows."""
+
+	def test_zero_rated_line_charged_vat_is_blocked(self):
+		frappe.db.set_value("Item Tax Template", f"UAE VAT Zero - {w.ABBR}", "uae_vat_category", "Z")
+		w.ensure(
+			"Item",
+			"_UAE Zero ERPNext Template",
+			{
+				"item_code": "_UAE Zero ERPNext Template",
+				"item_group": "All Item Groups",
+				"stock_uom": "Nos",
+				"is_stock_item": 0,
+				"taxes": [{"item_tax_template": f"UAE VAT Zero - {w.ABBR}"}],
+			},
+		)
+		si = frappe.get_doc(
+			{
+				"doctype": "Sales Invoice",
+				"company": w.COMPANY,
+				"customer": w.CUSTOMER_ONBOARDED,
+				"due_date": frappe.utils.add_days(frappe.utils.nowdate(), 30),
+				"items": [
+					{"item_code": w.ITEM_SERVICE, "qty": 1, "rate": 100},
+					{"item_code": "_UAE Zero ERPNext Template", "qty": 1, "rate": 100},
+				],
+				# As Data Import or the REST API would send them: the sales template's rows only.
+				"taxes": [
+					{
+						"charge_type": "On Net Total",
+						"account_head": w.VAT_ACCOUNT,
+						"rate": 5,
+						"description": "VAT 5%",
+					}
+				],
+				"uae_einvoice_uuid": "00000000-0000-4000-8000-000000000001",
+			}
+		).insert()
+		self.assertEqual(si.total_taxes_and_charges, 10)  # ERPNext charged both lines
+		self.assert_blocked(
+			si, "Row 2", "_UAE Zero ERPNext Template", "zero rated", "tax row 1", w.VAT_ACCOUNT
+		)
+
+	def test_standard_line_at_wrong_rate_is_blocked(self):
+		"""An item without a tax template takes the row's rate; 10% is not a UAE VAT rate."""
+		w.ensure(
+			"Item",
+			"_UAE No Template Item",
+			{
+				"item_code": "_UAE No Template Item",
+				"item_group": "All Item Groups",
+				"stock_uom": "Nos",
+				"is_stock_item": 0,
+			},
+		)
+		si = frappe.get_doc(
+			{
+				"doctype": "Sales Invoice",
+				"company": w.COMPANY,
+				"customer": w.CUSTOMER_ONBOARDED,
+				"due_date": frappe.utils.add_days(frappe.utils.nowdate(), 30),
+				"taxes_and_charges": w.TAXES_TEMPLATE,
+				"items": [{"item_code": "_UAE No Template Item", "qty": 1, "rate": 100}],
+				"taxes": [
+					{
+						"charge_type": "On Net Total",
+						"account_head": w.VAT_ACCOUNT,
+						"rate": 10,
+						"description": "VAT",
+					}
+				],
+				"uae_einvoice_uuid": "00000000-0000-4000-8000-000000000002",
+			}
+		).insert()
+		self.assert_blocked(si, "_UAE No Template Item", "charged 10", "instead of 5%")
 
 
 class TestVatRounding(MappingTestCase):

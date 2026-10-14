@@ -56,6 +56,8 @@ FLAG_FIELDS = (
 	"uae_flag_export",
 )
 TAXABLE_CATEGORIES = ("S", "Z", "AE", "N")
+# Categories whose lines must carry no VAT on the invoice (the label is used in errors).
+ZERO_VAT_CATEGORIES = {"Z": "zero rated", "E": "exempt", "O": "out of scope", "AE": "reverse charge"}
 GTIN_BARCODE_TYPES = ("EAN", "EAN-8", "EAN-13", "GTIN", "GTIN-14", "UPC", "UPC-A", "JAN")
 DEFAULT_REMARKS = ("No Remarks",)
 
@@ -199,10 +201,12 @@ class Mapper:
 		inclusive = any(t.included_in_print_rate for t in si.get("taxes") or [] if t.name in vat_rows)
 
 		line_vat: dict[str, list[Decimal]] = defaultdict(lambda: [Decimal(0), Decimal(0)])
+		self.line_taxes: dict[str, list] = defaultdict(list)
 		for lt in item_wise_tax(si):
 			if lt.tax_row in vat_rows:
 				line_vat[lt.item_row][0] += dec(lt.amount)
 				line_vat[lt.item_row][1] += dec(lt.base_amount)
+				self.line_taxes[lt.item_row].append(lt)
 
 		lines, discount_by_category, categories = [], defaultdict(Decimal), {}
 		self.line_vat_doc: dict[str, Decimal] = {}
@@ -279,12 +283,45 @@ class Mapper:
 			)
 			code = "S"
 		percent = {"S": UAE_STANDARD_RATE, "AE": UAE_STANDARD_RATE, "Z": Decimal(0)}.get(code)
-		if code == "S" and row.item_tax_rate:
-			rates = {dec(r) for r in frappe.parse_json(row.item_tax_rate).values()}
-			if rates and rates != {UAE_STANDARD_RATE}:
-				self.error(_("Row {0}: standard-rated lines must be taxed at 5%.").format(row.idx))
 		category = TaxCategory(code, percent)
+		self.check_line_vat(row, code)
 		return self.with_exemption(category, row.item_tax_template, row.idx)
+
+	def check_line_vat(self, row, code: str):
+		"""Compare the VAT ERPNext actually computed for this line with its category.
+
+		An Item Tax Template only overrides the rate for the accounts it lists. If the
+		invoice's VAT row uses another account, the line falls back to that row's rate:
+		with ERPNext's own UAE templates, a zero-rated item on an invoice created with
+		explicit tax rows is charged 5% (docs/upstream_issues.md 1)."""
+		taxes_by_name = {t.name: t for t in self.si.get("taxes") or []}
+		charged = [lt for lt in self.line_taxes.get(row.name, []) if money(abs(dec(lt.amount)))]
+		if code in ZERO_VAT_CATEGORIES:
+			for lt in charged:
+				tax = taxes_by_name.get(lt.tax_row)
+				self.error(
+					_(
+						"Row {0} ({1}) is {2} but is charged VAT {3} by tax row {4} ({5}) at {6}%. "
+						"Its Item Tax Template probably sets the rate on a different account: add {5} "
+						"with 0% to the template, or use one VAT account for all categories."
+					).format(
+						row.idx,
+						frappe.bold(row.item_code),
+						ZERO_VAT_CATEGORIES[code],
+						money(abs(dec(lt.amount))),
+						tax.idx if tax else "?",
+						tax.account_head if tax else lt.tax_row,
+						lt.rate,
+					)
+				)
+		elif code == "S" and dec(row.net_amount):
+			rate = sum((dec(lt.rate) for lt in charged), Decimal(0))
+			if rate != UAE_STANDARD_RATE:
+				self.error(
+					_("Row {0} ({1}) is standard rated but is charged {2}% VAT instead of 5%.").format(
+						row.idx, frappe.bold(row.item_code), rate
+					)
+				)
 
 	def with_exemption(self, category: TaxCategory, template: str | None = None, idx=None) -> TaxCategory:
 		if category.code != "E" or category.exemption_reason_code:
