@@ -1,0 +1,141 @@
+<div class="uae-einv">
+	{# Tables, not flexbox: wkhtmltopdf (PDF export) predates flexbox. #}
+	<table class="uae-einv-head"><tr>
+		<td>
+			<div class="uae-einv-title">{{ title }}</div>
+			<div class="uae-einv-sub">{{ _("UAE electronic invoice") }} &middot; {{ inv.type_code }} &middot; {{ direction }}</div>
+		</td>
+		<td class="uae-einv-head-right"><table class="uae-einv-kv">
+			<tr><th>{{ _("Number") }}</th><td>{{ inv.number }}</td></tr>
+			<tr><th>{{ _("Issue date") }}</th><td>{{ inv.issue_date }}</td></tr>
+			{% if inv.due_date %}<tr><th>{{ _("Payment due date") }}</th><td>{{ inv.due_date }}</td></tr>{% endif %}
+			<tr><th>{{ _("Currency") }}</th><td>{{ inv.currency }}{% if inv.tax_currency %} ({{ _("VAT in") }} {{ inv.tax_currency }}){% endif %}</td></tr>
+			<tr><th>{{ _("Transaction type") }}</th><td>{{ inv.transaction_flags }}{% if active_flags %}: {{ active_flags | join(", ") }}{% endif %}</td></tr>
+			<tr><th>UUID</th><td class="uae-einv-mono">{{ inv.uuid }}</td></tr>
+		</table></td>
+	</tr></table>
+
+	<table class="uae-einv-parties"><tr>
+		{% for heading, party in [(_("Seller"), inv.seller), (_("Buyer"), inv.buyer)] %}
+		<td class="uae-einv-party">
+			<div class="uae-einv-label">{{ heading }}</div>
+			<div class="uae-einv-name">{{ party.name }}</div>
+			{% if party.vat_id %}<div>{{ _("TRN") }}: {{ party.vat_id }}</div>{% endif %}
+			{% if party.tax_registration_id %}<div>{{ _("TIN") }}: {{ party.tax_registration_id }}</div>{% endif %}
+			{% if party.identifier %}<div>{{ _("Identifier") }}: {{ party.identifier }}</div>{% endif %}
+			{% if party.legal_id %}
+			<div>{{ legal_type(party.legal_id_type) or _("Legal registration") }}: {{ party.legal_id }}{% if party.legal_authority %} ({{ party.legal_authority }}){% endif %}</div>
+			{% endif %}
+			{% set a = party.address %}
+			<div class="uae-einv-addr">
+				{{ a.line1 }}{% if a.line2 %}, {{ a.line2 }}{% endif %}<br>
+				{{ a.city }}{% if a.subdivision %}, {{ emirate(a.subdivision) if a.country == "AE" else a.subdivision }}{% endif %}{% if a.postal_zone %} {{ a.postal_zone }}{% endif %}, {{ country(a.country) or a.country }}
+			</div>
+			{% if party.contact %}<div>{{ [party.contact.name, party.contact.telephone, party.contact.email] | select | join(" · ") }}</div>{% endif %}
+			<div class="uae-einv-mono">{{ _("Electronic address") }}: {{ party.endpoint_scheme }}:{{ party.endpoint_id }}</div>
+		</td>
+		{% endfor %}
+	</tr></table>
+
+	{% set others = [
+		(_("Credit note reason"), (inv.credit_reason_code ~ (" - " ~ credit_reason if credit_reason else "")) if inv.credit_reason_code else None),
+		(_("Preceding invoice"), inv.preceding_invoices | map(attribute="id") | join(", ")),
+		(_("VAT point date"), inv.vat_point_date),
+		(_("Invoicing period"), (inv.period_start|string ~ " to " ~ inv.period_end|string) if inv.period_start or inv.period_end else None),
+		(_("Billing frequency"), frequency or inv.billing_frequency),
+		(_("Exchange rate"), ("1 " ~ inv.currency ~ " = " ~ number(inv.exchange_rate) ~ " AED") if inv.exchange_rate else None),
+		(_("Purchase order"), inv.order_reference),
+		(_("Buyer reference"), inv.buyer_reference),
+		(_("Beneficiary"), inv.beneficiary_id),
+		(_("Principal"), inv.principal_id),
+		(_("Customs reference"), inv.customs_reference),
+		(_("Incoterms"), inv.delivery.incoterms if inv.delivery else None),
+	] | selectattr(1) | list %}
+	{% if others or inv.payment_means or inv.note %}
+	<table class="uae-einv-kv uae-einv-other">
+		{% for label, value in others %}<tr><th>{{ label }}</th><td>{{ value }}</td></tr>{% endfor %}
+		{% for pm in inv.payment_means %}
+		<tr><th>{{ _("Payment means") }}</th><td>{{ pm.code }} {{ payment_means(pm.code) or pm.name or "" }}{% if pm.account_id %} &middot; {{ _("Account") }} {{ pm.account_id }}{% endif %}</td></tr>
+		{% endfor %}
+		{% if inv.payment_terms_note %}<tr><th>{{ _("Payment terms") }}</th><td>{{ inv.payment_terms_note }}</td></tr>{% endif %}
+		{% if inv.note %}<tr><th>{{ _("Note") }}</th><td class="uae-einv-pre">{{ inv.note }}</td></tr>{% endif %}
+	</table>
+	{% endif %}
+
+	<table class="uae-einv-lines">
+		<thead>
+			<tr>
+				<th>#</th><th>{{ _("Item") }}</th><th class="r">{{ _("Quantity") }}</th><th class="r">{{ _("Unit price") }}</th>
+				<th class="r">{{ _("Net amount") }}</th><th>{{ _("VAT") }}</th><th class="r">{{ _("VAT (AED)") }}</th><th class="r">{{ _("Amount payable (AED)") }}</th>
+			</tr>
+		</thead>
+		<tbody>
+		{% for line in inv.lines %}
+			<tr>
+				<td>{{ line.id }}</td>
+				<td>
+					<b>{{ line.name }}</b>
+					{% if line.description and line.description != line.name %}<div class="uae-einv-small">{{ line.description }}</div>{% endif %}
+					<div class="uae-einv-small">
+						{% if line.seller_item_id %}{{ _("Seller ref") }} {{ line.seller_item_id }} {% endif %}
+						{% if line.gtin %}GTIN {{ line.gtin }} {% endif %}
+						{% if line.hs_code %}HS {{ line.hs_code }} {% endif %}
+					</div>
+				</td>
+				<td class="r">{{ number(line.quantity) }} <span class="uae-einv-small">{{ unit(line.unit_code) or line.unit_code }}</span></td>
+				<td class="r">
+					{{ number(line.net_price) }}
+					{% if line.price_discount %}<div class="uae-einv-small">{{ number(line.gross_price) }} - {{ number(line.price_discount) }}</div>{% endif %}
+				</td>
+				<td class="r">{{ money(line.net_amount) }}</td>
+				<td>{{ line.category.code }}{% if line.category.percent is not none %} {{ number(line.category.percent) }}%{% endif %} <span class="uae-einv-small">{{ category(line.category.code) }}</span></td>
+				<td class="r">{{ money(line.vat_aed) if line.vat_aed is not none else "-" }}</td>
+				<td class="r">{{ money(line.amount_aed) }}</td>
+			</tr>
+		{% endfor %}
+		</tbody>
+	</table>
+
+	<table class="uae-einv-bottom"><tr><td class="uae-einv-half">
+		<table class="uae-einv-lines uae-einv-vat">
+			<thead><tr><th>{{ _("VAT breakdown") }}</th><th class="r">{{ _("Taxable") }}</th><th class="r">{{ _("Rate") }}</th><th class="r">{{ _("VAT") }}</th></tr></thead>
+			<tbody>
+			{% for st in inv.subtotals %}
+				<tr>
+					<td>{{ st.category.code }} <span class="uae-einv-small">{{ category(st.category.code) }}</span></td>
+					<td class="r">{{ money(st.taxable_amount) }}</td>
+					<td class="r">{{ (number(st.category.percent) ~ "%") if st.category.percent is not none else "-" }}</td>
+					<td class="r">{{ money(st.tax_amount) }}</td>
+				</tr>
+			{% endfor %}
+			</tbody>
+		</table>
+	</td><td class="uae-einv-half">
+		<table class="uae-einv-kv uae-einv-totals">
+			{% set t = inv.totals %}
+			<tr><th>{{ _("Sum of line net amounts") }}</th><td class="r">{{ money(t.line_extension) }}</td></tr>
+			{% for ac in inv.allowances_charges %}
+			<tr><th>{{ _("Charge") if ac.is_charge else _("Less: allowance") }}: {{ ac.reason or ac.reason_code or "" }} ({{ ac.category.code }})</th><td class="r">{{ money(ac.amount) }}</td></tr>
+			{% endfor %}
+			<tr><th>{{ _("Total excluding VAT") }}</th><td class="r">{{ money(t.tax_exclusive) }}</td></tr>
+			<tr><th>{{ _("Total VAT") }}</th><td class="r">{{ money(inv.tax_amount) }}</td></tr>
+			<tr><th>{{ _("Total including VAT") }}</th><td class="r">{{ money(t.tax_inclusive) }}</td></tr>
+			{% if t.prepaid %}<tr><th>{{ _("Less: paid amount") }}</th><td class="r">{{ money(t.prepaid) }}</td></tr>{% endif %}
+			{% if t.rounding %}<tr><th>{{ _("Rounding") }}</th><td class="r">{{ money(t.rounding) }}</td></tr>{% endif %}
+			<tr class="uae-einv-grand"><th>{{ _("Amount due") }} ({{ inv.currency }})</th><td class="r">{{ money(t.payable) }}</td></tr>
+			{% if inv.tax_amount_aed is not none %}<tr><th>{{ _("Total VAT in AED") }}</th><td class="r">{{ money(inv.tax_amount_aed) }}</td></tr>{% endif %}
+			{% if inv.total_incl_vat_aed is not none %}<tr><th>{{ _("Total including VAT in AED") }}</th><td class="r">{{ money(inv.total_incl_vat_aed) }}</td></tr>{% endif %}
+		</table>
+	</td></tr></table>
+
+	<div class="uae-einv-foot">
+		{% if validation_passed %}
+		{{ _("Passed UBL 2.1 schema and PINT AE validation.") }}
+		{% else %}
+		<b>{{ _("Failed validation") }}:</b> {{ validation_rules | join(", ") }}
+		{% endif %}
+		&middot; {{ _("Rendered from the stored XML of log") }} {{ log.name }}
+		{% if log.asp_reference %}&middot; {{ _("ASP reference") }} {{ log.asp_reference }}{% endif %}
+		{% if log.xml_sha256 %}<div class="uae-einv-mono">SHA-256 {{ log.xml_sha256 }}</div>{% endif %}
+	</div>
+</div>

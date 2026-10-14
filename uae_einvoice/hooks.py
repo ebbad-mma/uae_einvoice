@@ -31,6 +31,12 @@ fixtures = [
 	{"dt": "Custom Field", "filters": [["module", "=", "UAE E-Invoice"]]},
 ]
 
+# Jinja
+# -----
+# Used by the "UAE E-Invoice" print format on the log.
+
+jinja = {"methods": ["uae_einvoice.einvoice.render.render_einvoice"]}
+
 # Desk assets
 # -----------
 

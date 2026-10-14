@@ -65,6 +65,7 @@ uae_einvoice.render = function (frm, info) {
 	}
 
 	if (info.has_xml) {
+		frm.add_custom_button(__("Print e-invoice"), () => uae_einvoice.print_einvoice(info.log), group);
 		frm.add_custom_button(__("View e-invoice XML"), () => uae_einvoice.show_xml({ sales_invoice: frm.doc.name }), group);
 	}
 	if (info.can_resend) {
@@ -119,4 +120,15 @@ uae_einvoice.show_xml = function (args) {
 		);
 		dialog.show();
 	});
+};
+
+// The readable e-invoice, rendered from the stored XML (print format on the log).
+uae_einvoice.print_einvoice = function (log) {
+	const params = new URLSearchParams({
+		doctype: "UAE E-Invoice Log",
+		name: log,
+		format: "UAE E-Invoice",
+		no_letterhead: 1,
+	});
+	window.open(frappe.urllib.get_full_url(`/printview?${params}`));
 };

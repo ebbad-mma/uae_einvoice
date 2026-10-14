@@ -12,5 +12,15 @@ frappe.ui.form.on("Purchase Invoice", {
 		frm.add_custom_button(__("E-Invoice Log"), () =>
 			frappe.set_route("Form", "UAE E-Invoice Log", frm.doc.uae_einvoice_log)
 		);
+		// The supplier's e-invoice as received, to compare with this draft.
+		frm.add_custom_button(__("Print received e-invoice"), () => {
+			const params = new URLSearchParams({
+				doctype: "UAE E-Invoice Log",
+				name: frm.doc.uae_einvoice_log,
+				format: "UAE E-Invoice",
+				no_letterhead: 1,
+			});
+			window.open(frappe.urllib.get_full_url(`/printview?${params}`));
+		});
 	},
 });

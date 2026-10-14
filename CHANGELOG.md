@@ -29,6 +29,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Inbound log statuses Received, Needs Review and Draft Created; Purchase Invoice banner with the review notes.
 - Spec snapshot kept local (`scripts/fetch-specs.sh` reproduces it from the checksums in `docs/specs/VERSIONS.md`); `NOTICE` for the bundled third-party files.
 
+- Readable e-invoice ("UAE E-Invoice" print format on the log, default for it): rendered from the stored XML, not from ERPNext data, for sent and received e-invoices, laid out like the MoF guidelines sample (12.1); prints and exports to PDF on v15 and v16. Supplier-provided text is always escaped. Buttons "Print e-invoice" on the Sales Invoice and "Print received e-invoice" on drafts from received e-invoices.
+
 ### Fixed
 - UOM codes were not seeded for UOMs created after install (v16) or by the v15 setup wizard (`db_insert`).
 - App scaffold (`uae_einvoice`) for Frappe/ERPNext v15 and v16, installable on both.

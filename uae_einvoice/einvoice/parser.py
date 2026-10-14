@@ -17,9 +17,12 @@ from lxml import etree
 from uae_einvoice.einvoice.model import (
 	Address,
 	AllowanceCharge,
+	Contact,
+	Delivery,
 	EInvoice,
 	Line,
 	Party,
+	PaymentMeans,
 	PrecedingInvoice,
 	TaxCategory,
 	TaxSubtotal,
@@ -91,6 +94,14 @@ def _party(party) -> Party:
 		identifier=_text(party, "cac:PartyIdentification/cbc:ID"),
 		legal_id=(legal.text or "").strip() if legal is not None else None,
 		legal_id_type=legal.get("schemeAgencyID") if legal is not None else None,
+		legal_authority=legal.get("schemeAgencyName") if legal is not None else None,
+		contact=Contact(
+			_text(party, "cac:Contact/cbc:Name"),
+			_text(party, "cac:Contact/cbc:Telephone"),
+			_text(party, "cac:Contact/cbc:ElectronicMail"),
+		)
+		if party is not None and party.find("cac:Contact", NS) is not None
+		else None,
 	)
 
 
@@ -212,4 +223,53 @@ def parse(xml: bytes) -> EInvoice:
 			for ac in root.findall("cac:AllowanceCharge", NS)
 		],
 		order_reference=_text(root, "cac:OrderReference/cbc:ID"),
+		sales_order_reference=_text(root, "cac:OrderReference/cbc:SalesOrderID"),
+		buyer_reference=_text(root, "cbc:BuyerReference"),
+		vat_point_date=_date(root, "cbc:TaxPointDate"),
+		period_start=_date(root, "cac:InvoicePeriod/cbc:StartDate"),
+		period_end=_date(root, "cac:InvoicePeriod/cbc:EndDate"),
+		billing_frequency=_text(root, "cac:InvoicePeriod/cbc:Description"),
+		customs_reference=_text(root, "cac:StatementDocumentReference/cbc:ID"),
+		project_reference=_text(root, "cac:ProjectReference/cbc:ID"),
+		beneficiary_id=_text(root, "cac:BuyerCustomerParty/cac:Party/cac:PartyIdentification/cbc:ID"),
+		principal_id=_text(root, "cac:SellerSupplierParty/cac:Party/cac:PartyIdentification/cbc:ID"),
+		total_incl_vat_aed=_aed_total(root),
+		delivery=_delivery(root.find("cac:Delivery", NS)),
+		payment_means=[
+			PaymentMeans(
+				code=_text(pm, "cbc:PaymentMeansCode") or "",
+				name=pm.find("cbc:PaymentMeansCode", NS).get("name")
+				if pm.find("cbc:PaymentMeansCode", NS) is not None
+				else None,
+				payment_id=_text(pm, "cbc:PaymentID"),
+				account_id=_text(pm, "cac:PayeeFinancialAccount/cbc:ID"),
+				account_name=_text(pm, "cac:PayeeFinancialAccount/cbc:Name"),
+			)
+			for pm in root.findall("cac:PaymentMeans", NS)
+		],
+		payment_terms_note=_text(root, "cac:PaymentTerms/cbc:Note"),
+	)
+
+
+def _aed_total(root) -> Decimal | None:
+	for ref in root.findall("cac:AdditionalDocumentReference", NS):
+		if _text(ref, "cbc:DocumentTypeCode") == "aedtotal-incl-vat":
+			# Usually a plain number; the official examples prefix "AED " (spec_conflicts.md 2).
+			value = (_text(ref, "cbc:DocumentDescription") or "").replace("AED", "").strip()
+			try:
+				return Decimal(value)
+			except InvalidOperation:
+				return None
+	return None
+
+
+def _delivery(node) -> Delivery | None:
+	if node is None:
+		return None
+	address = node.find("cac:DeliveryLocation/cac:Address", NS)
+	return Delivery(
+		address=_address(address) if address is not None else None,
+		party_name=_text(node, "cac:DeliveryParty/cac:PartyName/cbc:Name"),
+		actual_date=_date(node, "cbc:ActualDeliveryDate"),
+		incoterms=_text(node, "cac:DeliveryTerms/cbc:ID"),
 	)
