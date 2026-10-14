@@ -3,8 +3,9 @@ __pycache__/
 *.egg-info/
 .DS_Store
 node_modules/
-# Regenerable HTML mirror of docs.peppol.eu (see docs/specs/VERSIONS.md)
-docs/specs/pint-ae/site/
-# Extracted from resources.zip; keep the extracted tree, not the archive
-docs/specs/pint-ae/resources.zip
+# Specification snapshot: kept local only, fetched with scripts/fetch-specs.sh.
+# The runtime copies the app needs live in uae_einvoice/resources/.
+docs/specs/*
+!docs/specs/VERSIONS.md
+!docs/specs/tools/
 uae_einvoice/_live.py

@@ -1,0 +1,21 @@
+UAE E-Invoice
+Copyright (c) 2026 Ebbad. All rights reserved.
+
+This product includes unmodified copies of third-party files. Their own
+terms apply to them; they are not covered by this product's licence.
+
+1. OASIS Universal Business Language (UBL) 2.1 schemas
+   Path:      uae_einvoice/resources/ubl21/xsd/
+   Source:    https://docs.oasis-open.org/ubl/os-UBL-2.1/
+   Copyright: Copyright (c) OASIS Open 2013. All Rights Reserved.
+              Each file keeps its original OASIS copyright notice.
+
+2. Peppol PINT AE Billing 1.0.4: code lists and compiled Schematron
+   Path:      uae_einvoice/resources/pint_ae/
+   Source:    https://docs.peppol.eu/poac/ae/pint-ae/ (resources.zip)
+   Copyright: OpenPEPPOL AISBL and its members; maintained by the
+              United Arab Emirates (UAE) Peppol Authority.
+   Licence:   The published resources do not state a licence for the code
+              lists or Schematron files. Redistribution terms are to be
+              confirmed with OpenPEPPOL AISBL / the UAE Peppol Authority
+              before this product is distributed outside its owner.

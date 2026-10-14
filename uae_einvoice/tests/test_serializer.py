@@ -154,6 +154,9 @@ def exports_invoice() -> EInvoice:
 	)
 
 
+@unittest.skipUnless(
+	EXAMPLES.exists(), "PINT AE examples not downloaded: run scripts/fetch-specs.sh (docs/specs/VERSIONS.md)"
+)
 class TestSerializer(unittest.TestCase):
 	def assert_valid(self, xml: bytes):
 		report = validate(xml)

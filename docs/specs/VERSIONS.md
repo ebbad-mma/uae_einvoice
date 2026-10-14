@@ -1,5 +1,15 @@
 # Spec versions
 
+The specification files themselves are **not in git**. To get them, run:
+
+```bash
+scripts/fetch-specs.sh
+```
+
+It downloads every file listed below into `docs/specs/` and checks it against the SHA-256 recorded here. A published update will fail that check on purpose: download it, review what changed, and update this file.
+
+The app does not need `docs/specs/` at runtime. The code lists, compiled Schematron and UBL schemas it uses are copied into `uae_einvoice/resources/` (see `NOTICE`). Tests that compare against the official PINT AE examples skip when the examples have not been downloaded.
+
 Everything in `docs/specs/` was downloaded on **2026-10-14**. The mapping and the validators are built only against these files. If a spec is updated, download it again, record the new version here, and diff the extracted tables.
 
 ## UAE Ministry of Finance
@@ -32,9 +42,9 @@ The zip is extracted into `pint-ae/`:
 
 The Schematrons use `queryBinding="xslt2"`, so validation needs an XSLT 2.0 processor (Saxon). lxml only supports XSLT 1.0.
 
-`pint-ae/extracted/` holds tables generated from the published HTML pages (semantic model and syntax binding) and from the jurisdiction Schematron. They are generated with `docs/specs/tools/parse_pint_html.py` and are not normative.
+`pint-ae/extracted/` (local only) holds tables generated from the published HTML pages (semantic model and syntax binding) and from the jurisdiction Schematron, with `docs/specs/tools/parse_pint_html.py`. They are not normative.
 
-`pint-ae/site/` is a partial HTML mirror of the documentation site. It is git-ignored and can be regenerated.
+`pint-ae/site/` (local only) is a partial HTML mirror of the documentation site.
 
 PINT AE Self-Billing (`pint-ae-sb`, also 1.0.4) is **out of scope** and was not downloaded.
 
