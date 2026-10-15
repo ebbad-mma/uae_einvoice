@@ -33,8 +33,12 @@ from uae_einvoice.asp.base import (
 
 SCENARIOS = ("accept", "reject", "pending", "delayed_accept", "timeout", "flaky", "auth_error")
 
-# Rejection the mock returns. Uses a real PINT AE rule so the UI shows realistic text.
-MOCK_REJECTION = "[ibr-055-ae] Preceding invoice reference (IBG-03) is must when invoice type code (IBT-003) is 381 or 81 (simulated rejection)"
+# Rejection the mock returns. Quotes a real PINT AE rule that can apply to any invoice
+# (the buyer's TRN format), so the UI shows realistic text.
+MOCK_REJECTION = (
+	"[ibr-132-ae] Buyer VAT identifier (IBT-048) should be a TRN and must be 15 digits, "
+	"starting with 1, ending with 03 (simulated rejection by the mock ASP)"
+)
 
 _lock = threading.Lock()
 _state: dict = {"submissions": {}, "attempts": {}, "inbound": {}, "acknowledged": set()}

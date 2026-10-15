@@ -111,7 +111,7 @@ class TestProcessing(JobsTestCase):
 		jobs.poll_statuses()
 		log = self.log_of(si)
 		self.assertEqual(log.status, "Rejected")
-		self.assertIn("ibr-055-ae", log.error_message)
+		self.assertIn("ibr-132-ae", log.error_message)
 
 	def test_pending_then_accepted(self):
 		self.configure(mock_scenario="Delayed Accept", adapter_options='{"accept_after_seconds": 60}')
@@ -130,6 +130,11 @@ class TestProcessing(JobsTestCase):
 		log = self.run_job(si)
 		self.assertEqual(log.status, "Failed")
 		self.assertIn("GTIN", log.error_message)
+		# Heading, then one "- " line per error (the Sales Invoice banner shows them as lines).
+		lines = log.error_message.splitlines()
+		self.assertTrue(lines[0].endswith(":"), lines)
+		self.assertTrue(all(line.startswith("- ") for line in lines[1:]), lines)
+		self.assertGreaterEqual(len(lines), 2, lines)
 		self.assertFalse(log.next_retry_at)
 
 	def test_auth_error_fails_without_retry(self):

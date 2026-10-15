@@ -311,4 +311,6 @@ def apply_status(log, result):
 def _strip_html(text: str) -> str:
 	from frappe.utils import strip_html_tags
 
-	return strip_html_tags(text.replace("</li>", "\n").replace("<li>", "- ")).strip()
+	# "Heading:<ul><li>a</li><li>b</li></ul>" -> "Heading:\n- a\n- b": one error per line.
+	text = text.replace("<ul>", "\n").replace("<li>", "- ").replace("</li>", "\n")
+	return "\n".join(line.strip() for line in strip_html_tags(text).splitlines() if line.strip())
