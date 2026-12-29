@@ -20,6 +20,15 @@ uae_einvoice.TYPE_LABEL = {
 	81: __("Commercial credit note"),
 };
 
+// Same list as OUTCOME_FIELDS in einvoice/jobs.py.
+uae_einvoice.OUTCOME_FIELDS = [
+	"uae_einvoice_status",
+	"uae_einvoice_log",
+	"uae_einvoice_uuid",
+	"uae_invoice_type_code",
+	"uae_invoice_type_reason",
+];
+
 uae_einvoice.API = "uae_einvoice.einvoice.api";
 
 frappe.ui.form.on("Sales Invoice", {
@@ -32,11 +41,18 @@ frappe.ui.form.on("Sales Invoice", {
 		});
 	},
 
+	onload(frm) {
+		// Amend copies these from the cancelled invoice; the server clears them when saving.
+		if (frm.is_new() && frm.doc.amended_from) {
+			uae_einvoice.OUTCOME_FIELDS.forEach((field) => (frm.doc[field] = null));
+		}
+	},
+
 	refresh(frm) {
 		if (frm.doc.docstatus === 0 && !frm.doc.is_return) {
 			frm.add_custom_button(__("Deduct Advance"), () => uae_einvoice.deduct_advance(frm), __("Get Items From"));
 		}
-		if (frm.doc.docstatus !== 1 && !frm.doc.uae_einvoice_log) return;
+		if (frm.is_new() || (frm.doc.docstatus !== 1 && !frm.doc.uae_einvoice_log)) return;
 		frappe
 			.call(`${uae_einvoice.API}.get_status`, { sales_invoice: frm.doc.name })
 			.then((r) => r.message && uae_einvoice.render(frm, r.message));
