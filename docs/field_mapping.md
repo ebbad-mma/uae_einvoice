@@ -5,8 +5,8 @@ Status: **approved 2026-10-14** with the decisions in section 16. Spec conflicts
 Sources, all listed with versions in [`specs/VERSIONS.md`](specs/VERSIONS.md):
 
 - **PINT AE**: PINT AE Billing 1.0.4. This covers the semantic model, the syntax binding, the code lists, the jurisdiction Schematron (`PINT-jurisdiction-aligned-rules.sch`) and the shared PINT Schematron (`PINT-UBL-validation-preprocessed.sch`).
-- **MoF-M**: MoF "Mandatory Fields" V1.0. Row numbers are written `T#` for section 4.1 (electronic Tax Invoice) and `C#` for section 4.2 (Commercial Invoice).
-- **MoF-G**: MoF "Electronic Invoicing Guidelines" V1.1, dated 01 June 2026.
+- **MoF-M**: MoF "Mandatory Fields" V1.1, dated 28 October 2026. Row numbers are written `T#` for section 4.1 (electronic Tax Invoice) and `C#` for section 4.2 (Commercial Invoice).
+- **MoF-G**: MoF "Electronic Invoicing Guidelines" V2.1, dated 25 November 2026.
 - **ERPNext**: checked against the source of ERPNext 15.111.0 and 16.28.0.
 
 When the text of a rule and its Schematron `test` disagree, this document follows the `test`, because that is what an ASP's validator runs. See C-8.
@@ -47,7 +47,8 @@ Constraints from the Schematron:
 **Derivation (decided, Q-3):**
 
 - **380** if the seller is VAT-registered (`Co.tax_id` set and valid) and at least one line is S or Z. Lines with AE (reverse charge) or N also count, since a reverse-charge supply is a taxable supply and the spec's reverse-charge example is a 380. This is my reading of the decision; flag it if you disagree.
-- **480** if every line is E or O, or the seller has no TRN.
+- **480** if every line is E or O.
+- **480** if the seller has no TRN and its lines are E, O or Z. S, AE and N lines are blocked for such a seller, because it cannot charge VAT or issue a tax invoice (`ibr-122-ae`, `ibr-134-ae`, MoF-G 18.1.1 and 18.3.1).
 - A return copies the family of the invoice it reverses (380→381, 480→81).
 
 The chosen code and the reason are stored on read-only fields on the Sales Invoice (`uae_invoice_type_code`, `uae_invoice_type_reason`). A manual override (`uae_invoice_type_override`) is allowed, but the overridden document still has to pass `ibr-151-ae`, `ibr-122-ae` and the rest of the validation before it is sent.
@@ -220,7 +221,8 @@ The regional field only exists when a company with country UAE was set up throug
 | Situation | Endpoint | Source |
 |---|---|---|
 | Domestic buyer not yet on e-invoicing | `9900000098` | MoF-G 10.2.2 |
-| Export, buyer has no Peppol ID | `9900000099` | MoF-G 10.4 #8 |
+| Export, buyer has no Peppol ID | `9900000099` | MoF-G 10.4 #8, 18.3.3 |
+| Foreign buyer without a Peppol ID, not an export | `9900000098`; the buyer needs a tax number (`ibr-135-ae`) | MoF-G 18.2.2, 18.3.3 |
 | Deemed supply | `9900000097` | MoF-G 10.4 #2 (but see C-4) |
 
 **Units of measure** (IBT-130, UNECERec20). On v16, `UOM.common_code` exists, but ERPNext fills it from UN/CEFACT Rec 21 for packaging units. For example ERPNext ships `BX`, which is not in the PINT AE Rec 20 list; the list has `XBX`. On v15 the field does not exist.
@@ -335,7 +337,7 @@ All 21 are in the test plan. The **Phase** column is the build order you set: **
 | 2 | **Out of scope (category O)** | `aligned-ibrp-o-*` | v1 (part of the 480 cases) |
 | 3 | **Exports**, including the predefined endpoint 9900000099 | Flag 8, delivery address `ibr-152-ae` | v1 |
 | 4 | **Buyer not on e-invoicing** (predefined 9900000098) | `ibr-135-ae`. Very common during the 2026 to 2027 rollout | v1 |
-| 5 | **Seller without TRN (TIN only)** | `Seller-TIN-identifier.xml`, `ibr-148-ae`, `ibr-177-ae` | Later |
+| 5 | **Seller without TRN (TIN only)** | `Seller-TIN-identifier.xml`, `ibr-148-ae`, `ibr-177-ae` | Done (2026-12-29) |
 | 6 | **Document-level charges** (surcharges, import VAT paid by an agent) | MoF-G 12.2 #7, #8 | Later (v1 rejects non-VAT tax rows, and that rejection is tested) |
 | 7 | **Volume-discount credit note** (reason VD, no preceding invoice) | `Volume-discount-credit-note.xml`, `ibr-055-ae` | v1 |
 | 8 | **Partial credit note** | MoF-G 12.2 #4 | v1 (part of credit notes) |
@@ -373,7 +375,8 @@ Cross-cutting tests in v1:
 | C-6 | `ibr-187-ae` ("minimum number of digits should be 'X'") has the test `true()`, so it is a placeholder that never fires. | Ignore it; recheck on the next spec release. |
 | C-7 | MoF-G 5.2 #7 says the ASP generates the UUID, but PINT AE makes BTAE-07 1..1 in the document we send. | Decided: we generate it (Q-2). Tracked in `spec_conflicts.md`. |
 | C-8 | Some rule texts are broader than their tests. Example: `ibr-177-ae` says "either IBT-032 or IBT-031 must be provided", but the test only fires for agent billing. | Validate exactly as the Schematron does; build the mapping to satisfy the stricter text where it is cheap to do so. |
-| C-9 | The guidelines file name says V1.0 / 23 Feb 2026, but the content is V1.1 / 01 June 2026. | Recorded in VERSIONS.md. |
+| C-9 | The guidelines V1.1 (01 June 2026) were published under a file name saying V1.0 / 23 Feb 2026. | Closed: V2.1 has its own URL. Recorded in VERSIONS.md. |
+| C-10 | MoF-G 18.2.1 makes the type of a foreign buyer's legal registration number optional, but `ibr-180-ae` rejects a number without a type. | Follow the Schematron. Tracked in `spec_conflicts.md` 11. |
 
 ---
 
@@ -384,7 +387,7 @@ Cross-cutting tests in v1:
 | Q-1 TRN | Reuse the standard `tax_id` on Company, Customer and Supplier. No new TRN fields. Validate the format per `ibr-132-ae` (15 digits, starts with 1, ends with 03). |
 | Q-2 UUID | We generate a uuid4 once, when the invoice is first queued. It is stored on `SI.uae_einvoice_uuid` (read-only, no_copy) and reused on every retry, so resubmissions are idempotent. An adapter may map it to an ASP-specific ID. |
 | Q-3 380 vs 480 | Automatic, with a read-only code and reason and a validated manual override. Rule in section 1. |
-| Q-4 Transaction flags | Manual checkboxes on the Sales Invoice. "Export" is ticked automatically when the buyer country is not AE. No defaults from Customer. |
+| Q-4 Transaction flags | Manual checkboxes on the Sales Invoice. "Export" is decided automatically and can be set by the user (Export / Not an Export): it applies when the buyer is outside the UAE, delivery is not to a UAE address and at least one line is zero rated. A credit note follows its original. Changed 2026-12-29 for MoF-G 18.2.2; before that, every non-UAE buyer was an export. No defaults from Customer. |
 | Q-5 Line amounts | AED, converted with `SI.conversion_rate`, inside a single function (`to_aed()`) so it is easy to change. BTAE-10 includes VAT. Logged in `spec_conflicts.md`. |
 | Q-6 BTAE-20 | Plain number with 2 decimals (`913621.44`), per the definition. |
 | Q-7 Deemed supply | Endpoint `0235:9900000097`, per MoF-G. |

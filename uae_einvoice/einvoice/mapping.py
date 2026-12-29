@@ -56,6 +56,8 @@ FLAG_FIELDS = (
 	"uae_flag_export",
 )
 TAXABLE_CATEGORIES = ("S", "Z", "AE", "N")
+# Categories only a VAT-registered seller can use (ibr-122-ae and ibr-134-ae).
+REGISTERED_ONLY_CATEGORIES = {"S": "standard rated", "AE": "reverse charge", "N": "margin scheme"}
 # Categories whose lines must carry no VAT on the invoice (the label is used in errors).
 ZERO_VAT_CATEGORIES = {"Z": "zero rated", "E": "exempt", "O": "out of scope", "AE": "reverse charge"}
 GTIN_BARCODE_TYPES = ("EAN", "EAN-8", "EAN-13", "GTIN", "GTIN-14", "UPC", "UPC-A", "JAN")
@@ -124,6 +126,7 @@ class Mapper:
 
 		lines, allowances = self.build_lines()
 		decision = decide_type(si, [line.category.code for line in lines], self.company.tax_id)
+		self.check_unregistered_seller(decision.code, lines)
 		flags = self.transaction_flags()
 		seller = self.seller()
 		buyer = self.buyer(flags, decision.code)
@@ -146,7 +149,7 @@ class Mapper:
 			lines=lines,
 			allowances_charges=allowances,
 		)
-		inv.type_reason = decision.reason
+		inv.type_reason = ". ".join(filter(None, (decision.reason, self.export_reason)))
 		self.header(inv)
 		self.currency(inv)
 		self.references(inv)
@@ -184,7 +187,7 @@ class Mapper:
 			self.error(_("Invoices with a write-off amount are not supported."))
 
 	def check_tax_rows(self):
-		if not self.vat_accounts:
+		if not self.vat_accounts and self.company.tax_id:  # a company without a TRN has none
 			self.error(_("No VAT accounts are set for {0} in {1}.").format(self.si.company, SETTINGS))
 		for tax in self.si.get("taxes") or []:
 			if tax.account_head not in self.vat_accounts and dec(tax.tax_amount):
@@ -193,6 +196,30 @@ class Mapper:
 						"Tax row {0} ({1}) is not a VAT account. Charges in the taxes table are not supported yet."
 					).format(tax.idx, tax.account_head)
 				)
+
+	def check_unregistered_seller(self, type_code: str, lines: list[Line]):
+		"""MoF guidelines 18.1.1 and 18.3.1: a company without a TRN identifies itself by its
+		TIN, and cannot issue a tax invoice or charge VAT."""
+		if (self.company.tax_id or "").strip():
+			return
+		hint = _("If the company is registered for VAT, enter its TRN in the Company's Tax ID.")
+		wrong = [line for line in lines if line.category.code in REGISTERED_ONLY_CATEGORIES]
+		for line in wrong:
+			self.error(
+				_("Row {0} is {1}, but {2} has no TRN. Use an exempt or out-of-scope VAT category.").format(
+					line.id, REGISTERED_ONLY_CATEGORIES[line.category.code], self.company.name
+				)
+				+ " "
+				+ hint
+			)
+		if type_code in ("380", "381") and not wrong:
+			self.error(
+				_("{0} has no TRN, so it cannot issue a tax invoice or tax credit note.").format(
+					self.company.name
+				)
+				+ " "
+				+ hint
+			)
 
 	# Lines -------------------------------------------------------------------------
 
@@ -269,13 +296,7 @@ class Mapper:
 		return lines, allowances
 
 	def line_category(self, row) -> TaxCategory:
-		code = None
-		if row.item_tax_template:
-			code = frappe.get_cached_value("Item Tax Template", row.item_tax_template, "uae_vat_category")
-		if not code and self.si.taxes_and_charges:
-			code = frappe.get_cached_value(
-				"Sales Taxes and Charges Template", self.si.taxes_and_charges, "uae_default_vat_category"
-			)
+		code = vat_category(row, self.si)
 		if not code:
 			self.error(
 				_(
@@ -372,9 +393,36 @@ class Mapper:
 
 	def transaction_flags(self) -> str:
 		flags = [1 if self.si.get(f) else 0 for f in FLAG_FIELDS]
-		if self.address_country(self.si.customer_address) not in (None, UAE):
-			flags[7] = 1  # Q-4: export is ticked automatically for non-UAE buyers
+		flags[7] = int(self.is_export())
 		return "".join(map(str, flags))
+
+	def is_export(self) -> bool:
+		"""Q-4, MoF guidelines 18.2.2: the customer's location alone does not make an export.
+
+		The user's choice (Export / Not an Export) wins. Otherwise it is an export when the
+		customer is outside the UAE, the delivery is not to a UAE address, and at least one
+		line is zero rated. A credit note follows the invoice it reverses."""
+		source, self.export_reason = self.si, None
+		if source.get("uae_flag_export") and source.get("uae_not_export"):
+			self.error(_("Tick either Export or Not an Export, not both."))
+		chosen = source.get("uae_flag_export") or source.get("uae_not_export")
+		if source.is_return and source.return_against and not chosen:
+			source = frappe.get_doc("Sales Invoice", source.return_against)
+		if source.get("uae_flag_export"):
+			self.export_reason = _("Export: chosen on the invoice")
+			return True
+		if self.address_country(source.customer_address) in (None, UAE):
+			return False
+		if source.get("uae_not_export"):
+			self.export_reason = _("Not an export: chosen on the invoice")
+		elif self.address_country(source.get("shipping_address_name")) == UAE:
+			self.export_reason = _("Not an export: delivered in the UAE")
+		elif not any(vat_category(row, source) == "Z" for row in source.items):
+			self.export_reason = _("Not an export: no zero rated line")
+		else:
+			self.export_reason = _("Export: zero rated supply to a customer outside the UAE")
+			return True
+		return False
 
 	# Parties -----------------------------------------------------------------------
 
@@ -414,7 +462,11 @@ class Mapper:
 		if trn and not is_valid_trn(trn):
 			self.error(_("Company Tax ID {0} is not a valid TRN.").format(trn))
 		if not is_valid_tin(tin):
-			self.error(_("Company {0} needs a valid TIN or TRN.").format(c.name))
+			self.error(
+				_("Company {0} needs a TRN (Tax ID) or, if it is not registered for VAT, a UAE TIN.").format(
+					c.name
+				)
+			)
 		if not c.get("uae_legal_reg_id") or not c.get("uae_legal_reg_type"):
 			self.error(_("Company {0}: set the Legal Registration Type and Number.").format(c.name))
 		return Party(
@@ -454,11 +506,25 @@ class Mapper:
 		identifier = cu.get("uae_tin") or (tin_from_trn(vat_id) if vat_id and in_uae else None)
 		# ibr-180-ae / ibr-183-ae: under scheme 0235 a legal ID needs one of the UAE types
 		# (TL, EID, PAS, CD), so an ID without a type (e.g. a foreign registration) is not sent.
+		# MoF guidelines 18.2.1 call the type optional for foreign buyers (spec_conflicts.md 11).
 		legal_id = cu.get("uae_legal_reg_id") if cu.get("uae_legal_reg_type") else None
 		if type_code in ("480", "81") and not legal_id:
 			self.error(
 				_(
 					"Customer {0}: Legal Registration Type and Number are required on commercial invoices."
+				).format(cu.name)
+			)
+		# ibr-135-ae, which exports are exempt from.
+		if (
+			flags[7] == "0"
+			and scheme == "0235"
+			and not is_valid_tin(endpoint)
+			and not (identifier or vat_id)
+		):
+			self.error(
+				_(
+					"Customer {0}: enter their tax number in Tax ID. It is required when the customer has "
+					"no Peppol Endpoint ID and the invoice is not an export."
 				).format(cu.name)
 			)
 		return Party(
@@ -684,6 +750,18 @@ class Mapper:
 			self.error(_("Reverse charge requires the customer's TRN."))
 
 
+def vat_category(row, si) -> str | None:
+	"""The VAT category set on the line's Item Tax Template, else on the taxes template."""
+	code = None
+	if row.item_tax_template:
+		code = frappe.get_cached_value("Item Tax Template", row.item_tax_template, "uae_vat_category")
+	if not code and si.taxes_and_charges:
+		code = frappe.get_cached_value(
+			"Sales Taxes and Charges Template", si.taxes_and_charges, "uae_default_vat_category"
+		)
+	return code
+
+
 def decide_type(si, line_categories: list[str], company_trn: str | None) -> TypeDecision:
 	"""Q-3. Returns the PINT AE type code and a human-readable reason."""
 	override = si.get("uae_invoice_type_override")
@@ -711,11 +789,13 @@ def decide_type(si, line_categories: list[str], company_trn: str | None) -> Type
 		if override not in ("380", "480"):
 			frappe.throw(_("An invoice can only be overridden to 380 or 480."))
 		return TypeDecision(override, _("Manual override"))
+	# MoF guidelines 18.3.1: the VAT treatment of the supplies decides, not the registration
+	# alone. An unregistered seller's taxable lines are blocked by check_unregistered_seller.
+	if not any(c in TAXABLE_CATEGORIES for c in line_categories):
+		return TypeDecision("480", _("All lines are exempt or out of scope"))
 	if not is_valid_trn(company_trn):
-		return TypeDecision("480", _("The company has no TRN, so this is a commercial invoice"))
-	if any(c in TAXABLE_CATEGORIES for c in line_categories):
-		return TypeDecision("380", _("VAT-registered seller with at least one taxable line"))
-	return TypeDecision("480", _("All lines are exempt or out of scope"))
+		return TypeDecision("480", _("No VAT is charged, because the company has no TRN"))
+	return TypeDecision("380", _("VAT-registered seller with at least one taxable line"))
 
 
 def build(si, settings=None) -> EInvoice:

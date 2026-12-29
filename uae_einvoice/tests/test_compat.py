@@ -42,15 +42,15 @@ class TestItemWiseTax(unittest.TestCase):
 		self.assertEqual(line.base_amount, 18.36)
 		self.assertAlmostEqual(line.amount, 18.36 / 3.6725)
 
-	def test_v15_amount_is_document_currency(self):
+	def test_v15_amount_is_company_currency(self):
 		doc = make_doc(
 			3.6725,
 			items=[{"name": "row1", "item_code": "A", "net_amount": 100}],
-			taxes=[{"name": "tax1", "item_wise_tax_detail": json.dumps({"A": [5, 5.0]})}],
+			taxes=[{"name": "tax1", "item_wise_tax_detail": json.dumps({"A": [5, 18.3625]})}],
 		)
 		[line] = item_wise_tax(doc)
 		self.assertEqual(line.amount, 5.0)
-		self.assertAlmostEqual(line.base_amount, 5.0 * 3.6725)
+		self.assertAlmostEqual(line.base_amount, 18.3625)
 
 	def test_v15_same_item_on_two_rows_is_split_by_net_amount(self):
 		doc = make_doc(

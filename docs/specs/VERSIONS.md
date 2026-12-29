@@ -10,16 +10,28 @@ It downloads every file listed below into `docs/specs/` and checks it against th
 
 The app does not need `docs/specs/` at runtime. The code lists, compiled Schematron and UBL schemas it uses are copied into `uae_einvoice/resources/` (see `NOTICE`). Tests that compare against the official PINT AE examples skip when the examples have not been downloaded.
 
-Everything in `docs/specs/` was downloaded on **2026-10-14**. The mapping and the validators are built only against these files. If a spec is updated, download it again, record the new version here, and diff the extracted tables.
+The MoF documents were downloaded on **2026-12-29**, everything else in `docs/specs/` on **2026-10-14** (the PINT AE archive was checked again on 2026-12-29 and is unchanged). The mapping and the validators are built only against these files. If a spec is updated, download it again, record the new version here, and diff the extracted tables.
 
 ## UAE Ministry of Finance
 
 | File | Version stated inside the document | Source URL | SHA-256 |
 |---|---|---|---|
-| `mof/UAE-Electronic-Invoicing-Guidelines_V-1.0-23Feb2026.pdf` (51 pages) | **V 1.1, dated 01 June 2026** (see note) | https://mof.gov.ae/wp-content/uploads/2026/02/UAE-Electronic-Invoicing-Guidelines_V-1.0-23Feb2026.pdf | `f84f452ae1fe9db6cf7af9bb894e5652c72f08fff44018208f9e9874f5b061bf` |
-| `mof/UAE-Electronic-Invoice-mandatory-fields_V-1.0-23Feb2026.pdf` (16 pages) | V 1.0, dated 23 February 2026 | https://mof.gov.ae/wp-content/uploads/2026/02/UAE-Electronic-Invoice-mandatory-fields_V-1.0-23Feb2026.pdf | `586a462f9bd87deb7b30645276d3a9cc97cc8061374e2c1b767eb7706a9975b3` |
+| `mof/UAE-Electronic-Invoicing-Guidelines_V2.1-25Nov2026.pdf` (59 pages) | **V 2.1, dated 25 November 2026** | https://mof.gov.ae/wp-content/uploads/2026/10/UAE-Electronic-Invoicing-Guidelines_En.pdf | `bed76e6cab7f3893a6ff9b0c190a15f8775e20cfcf893339e1bb75a861f7c5fb` |
+| `mof/UAE-Electronic-Invoice-mandatory-fields_V1.1-28Oct2026.pdf` (16 pages) | **V 1.1, dated 28 October 2026** | https://mof.gov.ae/wp-content/uploads/2026/10/UAE-Electronic-Invoice-Mandatory-Field-Requirements.pdf | `cc7090af816eb35e7d205328de0fc245df0d682f5e9b90f1c682526b52394c88` |
 
-Note: the guidelines URL and file name say V1.0 / 23 Feb 2026, but the document served at that URL is **V1.1, dated 01 June 2026**. MoF appears to have replaced the file without renaming it. Always go by the version printed inside the document.
+The file names carry the version here, because MoF's own names do not, and MoF has replaced a file without renaming it before. Always go by the version printed inside the document.
+
+### Reviewed on 2026-12-29
+
+Previous versions: guidelines V 1.1 (01 June 2026) and mandatory fields V 1.0 (23 February 2026).
+
+- **Mandatory fields V 1.1:** the same fields as V 1.0 (51 for a tax invoice, 49 for a commercial invoice). Only the legal references and the layout changed.
+- **Guidelines V 2.1:** new Appendix 6 (section 18) on taxpayer and buyer identification, invoice types and exports; an extended Appendix 5 on advances and retention; section 6.3.4 on healthcare. The section numbers used in our documents are unchanged.
+  - Exports (18.2.2): the customer's location alone does not make an export. **Applied** (field_mapping.md Q-4).
+  - 380 and 480 (18.3.1), sellers without a VAT TRN (18.1.1). **Applied** (Q-3).
+  - Foreign buyers' legal registration numbers (18.2.1): conflicts with the validator. **Not applied**, see spec_conflicts.md 11.
+  - Advances (Appendix 5): a separate 380 for the advance, then a final invoice for the outstanding amount that refers to it. **Not built yet**; allocated advances stay blocked.
+  - Excluded transactions (chapter 7): **no automatic check**. Use "e-invoicing not applicable" on the customer.
 
 Plain-text extractions (`pdftotext -layout`) are kept next to the PDFs as `.txt` so they can be searched.
 

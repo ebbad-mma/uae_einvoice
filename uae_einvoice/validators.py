@@ -38,7 +38,9 @@ def validate_company(doc, method=None):
 	if doc.tax_id and not is_valid_trn(doc.tax_id):
 		frappe.throw(
 			_(
-				"Tax ID {0} is not a valid UAE TRN: it must be 15 digits, start with 1 and end with 03."
+				"Tax ID {0} is not a valid UAE VAT TRN: it must be 15 digits, start with 1 and end with 03. "
+				"Do not enter a Corporate Tax number here. If the company is not registered for VAT, "
+				"leave Tax ID empty and enter the 10-digit TIN in UAE TIN."
 			).format(frappe.bold(doc.tax_id))
 		)
 	_check_tin(doc)

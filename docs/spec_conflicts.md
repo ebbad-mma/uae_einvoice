@@ -7,8 +7,8 @@ This document lists places where the published UAE e-invoicing specifications di
 | Short name | Document | Version |
 |---|---|---|
 | PINT AE | Peppol PINT AE Billing, https://docs.peppol.eu/poac/ae/pint-ae/ | 1.0.4 (release notes dated 2026-06-02, site built 2026-07-29) |
-| MoF-M | UAE Electronic Invoice Mandatory Fields | V1.0, 23 February 2026 |
-| MoF-G | UAE Electronic Invoicing Guidelines | V1.1, 01 June 2026 |
+| MoF-M | UAE Electronic Invoice Mandatory Fields | V1.1, 28 October 2026 |
+| MoF-G | UAE Electronic Invoicing Guidelines | V2.1, 25 November 2026 |
 
 File paths below are relative to the PINT AE resources archive (`resources.zip`). Example files are under `trn-invoice/example/`.
 
@@ -164,3 +164,15 @@ The schema sequence for `CreditNoteLineType` is `... InvoicePeriod, OrderLineRef
 **Our interpretation:** the schema is authoritative. Our volume-discount credit notes follow the schema order. We test against a corrected copy of this example.
 
 **Request:** Correct the element order in the example.
+
+---
+
+## 11. Legal registration number of a foreign buyer
+
+**Evidence that the type is optional:** MoF-G sections 18.2.1 and 18.2.2: for a buyer outside the UAE any valid registration number from its own country may be given (IBT-047), and the type of that number (BTAE-16) is optional.
+
+**Evidence that it is required:** `ibr-180-ae` is fatal when a buyer with an endpoint under scheme `0235` has a legal registration number without one of the UAE types (`TL`, `EID`, `PAS`, `CD`). It does not look at the buyer's country, and a foreign buyer without a Peppol ID always has a predefined `0235` endpoint.
+
+**Our interpretation:** follow the validator. A number without a type is not sent. On commercial invoices (480/81), where the number is mandatory (`ibr-136-ae`), the user must choose a type.
+
+**Request:** Limit `ibr-180-ae` to buyers in the UAE, or state which type a foreign company registration number should use.

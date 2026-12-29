@@ -63,7 +63,8 @@ def item_wise_tax(doc) -> list[LineTax]:
 	``base_tax_amount_after_discount_amount``.
 
 	v15: JSON text ``item_wise_tax_detail`` on each tax row, keyed by item_code
-	(or item_name), value ``[rate, amount]`` in **document currency**. Rows of the
+	(or item_name), value ``[rate, amount]`` in **company currency** (ERPNext
+	multiplies by the conversion rate in ``set_item_wise_tax``). Rows of the
 	same item are summed under one key, so the amount is split back between those
 	rows in proportion to their net_amount.
 	"""
@@ -107,8 +108,8 @@ def _item_wise_tax_v15(doc) -> list[LineTax]:
 						item_row=item.name,
 						tax_row=tax.name,
 						rate=float(rate or 0),
-						amount=line_amount,
-						base_amount=line_amount * conversion_rate,
+						amount=line_amount / conversion_rate,
+						base_amount=line_amount,
 					)
 				)
 	return result

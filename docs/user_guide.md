@@ -49,7 +49,7 @@ Open your **Company** and fill in:
 | Field | What to enter |
 |---|---|
 | Tax ID | Your 15-digit **TRN** (starts with 1, ends with 03). ERPNext's own Tax ID field is used; there is no separate TRN field. |
-| UAE TIN | Leave empty if you have a TRN: the first 10 digits are used. Fill it in only if you are not registered for VAT. |
+| UAE TIN | Leave empty if you have a TRN: the first 10 digits are used. Fill it in if you are not registered for VAT (then leave Tax ID empty; never enter a Corporate Tax number there), or if you belong to a VAT group and have your own TIN. |
 | Legal Registration Type | Usually **TL** (trade licence). Also EID (Emirates ID), PAS (passport) or CD (Cabinet Decision). |
 | Legal Registration Number | Your trade licence number. |
 | Licence Issuing Authority | Required for a trade licence, for example "Dubai Economy and Tourism". |
@@ -93,9 +93,11 @@ The app chooses the e-invoice type automatically and shows it, with the reason, 
 | Type | Name | When |
 |---|---|---|
 | 380 | Tax Invoice | Your company has a TRN and at least one line is standard rated, zero rated or reverse charge |
-| 480 | Commercial Invoice | Every line is exempt or out of scope, or your company has no TRN |
+| 480 | Commercial Invoice | Every line is exempt or out of scope, or your company has no TRN and charges no VAT |
 | 381 | Tax Credit Note | A return against a 380 |
 | 81 | Credit Note | A return against a 480 |
+
+A company that is not registered for VAT cannot charge VAT or issue a tax invoice. If one of its lines is standard rated or reverse charge, the e-invoice is blocked and the error names the row. Such a company does not need a VAT account in the settings.
 
 You can set **Override E-Invoice Type**, but the e-invoice is still checked against the UAE rules before it is sent.
 
@@ -211,7 +213,9 @@ The **E-Invoice** button group on the invoice has:
 
 Every e-invoice has a log under **UAE E-Invoice Log**. Use the filters for status, direction, company and document type, for example to list everything that failed this week.
 
-**Export invoices** (a customer address outside the UAE) are marked as exports automatically. The customer's address is sent as the delivery address, and amounts in a foreign currency are also stated in AED at the invoice's exchange rate.
+**Export invoices.** An invoice is marked as an export when the customer's address is outside the UAE, the delivery address is not in the UAE, and at least one line is zero rated. The reason is shown next to the e-invoice type. If that is wrong for a sale, tick **Export** or **Not an Export** on the invoice's **UAE E-Invoice** tab before submitting. A credit note follows its original invoice. Ask your tax adviser if you are not sure that a sale qualifies.
+
+A customer outside the UAE needs a tax number in **Tax ID** when the sale is not an export and they have no Peppol Endpoint ID. For exports, the customer's address is sent as the delivery address, and amounts in a foreign currency are also stated in AED at the invoice's exchange rate.
 
 ---
 

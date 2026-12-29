@@ -5,6 +5,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- Exports follow the MoF guidelines V2.1: a customer outside the UAE is no longer enough. The delivery must not be in the UAE and a line must be zero rated, or the user ticks **Export** or the new **Not an Export**. The reason is shown with the invoice type.
+- Companies without a TRN: no VAT account is needed, commercial invoices with their TIN are tested, and lines that charge VAT or an override to a tax invoice are blocked with a clear message.
+- Fixed on ERPNext v15: invoices in a foreign currency with 5% VAT were blocked, because the VAT per line was read in the wrong currency.
+- Reviewed against MoF guidelines V2.1 (25 November 2026) and mandatory fields V1.1 (28 October 2026); see `docs/specs/VERSIONS.md`.
+
 ### Added
 - A-Cube adapter (`asp/acube.py`): login with a cached, encrypted token, sending of invoices and credit notes, status including FTA reporting, rejection reasons, and received documents. It looks for an earlier copy before sending, so a lost answer does not lead to a duplicate. Tested against the A-Cube sandbox on 2026-12-29: invoice, credit note, repeated send, validation errors and receiving. Not yet tested there: a rejection by the recipient, and webhooks.
 - A-Cube webhook (`asp/acube_webhook.py`) and the **Webhook Token** setting. Events only trigger a lookup; their content is never trusted.

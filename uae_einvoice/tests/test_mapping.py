@@ -143,6 +143,98 @@ class TestExports(MappingTestCase):
 		self.assertEqual(inv.lines[0].amount_aed, D("913534.38"))  # 248750 x 3.6725, in AED (Q-5)
 		self.assertEqual(inv.total_incl_vat_aed, D("913534.38"))
 		self.assertEqual(inv.delivery.address.country, "AU")  # ibr-152-ae
+		self.assertIn("Export: zero rated", inv.type_reason)
+
+	def foreign_invoice(self, item="_UAE Item Z", submit=False, **values):
+		return w.make_invoice(
+			w.CUSTOMER_FOREIGN, [(item, 1, 100)], submit, currency="USD", conversion_rate=3.6725, **values
+		)
+
+	def assert_not_export(self, si, reason):
+		si.tax_id = "51824753556"  # a foreign tax number; ibr-135-ae needs one here
+		inv = build(si)
+		self.assert_valid(inv)
+		self.assertEqual(inv.transaction_flags, "00000000")
+		self.assertEqual(inv.buyer.endpoint_id, ENDPOINT_NOT_ONBOARDED)
+		self.assertIn(reason, inv.type_reason)
+
+	def test_standard_rated_sale_to_foreign_customer_is_not_an_export(self):
+		self.assert_not_export(self.foreign_invoice(w.ITEM_SERVICE), "no zero rated line")
+
+	def test_delivery_in_the_uae_is_not_an_export(self):
+		si = self.foreign_invoice()
+		si.shipping_address_name = f"{w.COMPANY} Address-Billing"
+		self.assert_not_export(si, "delivered in the UAE")
+
+	def test_user_can_mark_not_an_export(self):
+		self.assert_not_export(self.foreign_invoice(uae_not_export=1), "chosen on the invoice")
+
+	def test_user_can_mark_an_export(self):
+		inv = build(self.foreign_invoice(w.ITEM_SERVICE, uae_flag_export=1))
+		self.assert_valid(inv)
+		self.assertEqual((inv.tax_amount, inv.tax_amount_aed), (D("5.00"), D("18.36")))
+		self.assertEqual(inv.lines[0].vat_aed, D("18.36"))
+		self.assertEqual(inv.transaction_flags, "00000001")
+
+	def test_both_choices_are_blocked(self):
+		self.assert_blocked(self.foreign_invoice(uae_flag_export=1, uae_not_export=1), "not both")
+
+	def test_foreign_customer_without_tax_number_is_blocked_unless_export(self):
+		self.assert_blocked(self.foreign_invoice(w.ITEM_SERVICE), "enter their tax number")
+
+	def test_credit_note_follows_the_original(self):
+		original = self.foreign_invoice(w.ITEM_SERVICE, submit=True, uae_flag_export=1)
+		inv = build(w.make_return(original))
+		self.assert_valid(inv)
+		self.assertEqual(inv.transaction_flags, "00000001")
+
+
+class TestSellerWithoutTRN(MappingTestCase):
+	"""Scenario 5: a company with a TIN only (MoF guidelines 18.1.1)."""
+
+	TIN = "1009999999"
+
+	def setUp(self):
+		super().setUp()
+		company = frappe.get_doc("Company", w.COMPANY)
+		self.addCleanup(self.set_company, company.tax_id, company.uae_tin)
+		self.set_company(None, self.TIN)
+
+	def set_company(self, tax_id, tin):
+		frappe.db.set_value("Company", w.COMPANY, {"tax_id": tax_id, "uae_tin": tin})
+		frappe.clear_document_cache("Company", w.COMPANY)
+
+	def test_tin_only_seller(self):
+		si = w.make_invoice(w.CUSTOMER_ONBOARDED, [("_UAE Item O", 1, 300)], submit=False)
+		settings = frappe.get_single("UAE E-Invoice Settings")
+		settings.vat_accounts = []  # such a company has no VAT account
+		inv = build(si, settings)
+		self.assert_valid(inv, "seller_tin_only")
+		self.assertEqual(inv.type_code, "480")
+		self.assertIsNone(inv.seller.vat_id)
+		self.assertEqual((inv.seller.tax_registration_id, inv.seller.endpoint_id), (self.TIN, self.TIN))
+
+	def test_zero_rated_line_is_a_commercial_invoice(self):
+		inv = build(w.make_invoice(w.CUSTOMER_ONBOARDED, [("_UAE Item Z", 1, 300)], submit=False))
+		self.assert_valid(inv)
+		self.assertEqual(inv.type_code, "480")
+		self.assertIn("no TRN", inv.type_reason)
+
+	def test_charging_vat_is_blocked(self):
+		si = w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_SERVICE, 1, 100)], submit=False)
+		self.assert_blocked(si, "Row 1 is standard rated", "has no TRN")
+
+	def test_override_to_tax_invoice_is_blocked(self):
+		si = w.make_invoice(
+			w.CUSTOMER_ONBOARDED, [("_UAE Item O", 1, 100)], submit=False, uae_invoice_type_override="380"
+		)
+		self.assert_blocked(si, "cannot issue a tax invoice")
+
+	def test_corporate_tax_number_is_refused_as_trn(self):
+		company = frappe.get_doc("Company", w.COMPANY)
+		company.tax_id = "100999999900001"
+		with self.assertRaisesRegex(frappe.ValidationError, "Corporate Tax"):
+			company.save()
 
 
 class TestCreditNotes(MappingTestCase):
@@ -349,9 +441,6 @@ class TestVatRounding(MappingTestCase):
 
 class TestLaterScenarios(unittest.TestCase):
 	"""Planned scenarios, kept visible in every test run until they are built."""
-
-	@unittest.skip(LATER + ": #5 seller without TRN (TIN only)")
-	def test_tin_only_seller(self): ...
 
 	@unittest.skip(LATER + ": #6 document-level charges; v1 blocks non-VAT tax rows (TestBlocked)")
 	def test_document_level_charges(self): ...

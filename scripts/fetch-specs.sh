@@ -11,10 +11,10 @@ fetch() { # url dest sha256
 	echo "$3  $2" | sha256sum -c -
 }
 
-fetch https://mof.gov.ae/wp-content/uploads/2026/02/UAE-Electronic-Invoicing-Guidelines_V-1.0-23Feb2026.pdf \
-	mof/UAE-Electronic-Invoicing-Guidelines_V-1.0-23Feb2026.pdf f84f452ae1fe9db6cf7af9bb894e5652c72f08fff44018208f9e9874f5b061bf
-fetch https://mof.gov.ae/wp-content/uploads/2026/02/UAE-Electronic-Invoice-mandatory-fields_V-1.0-23Feb2026.pdf \
-	mof/UAE-Electronic-Invoice-mandatory-fields_V-1.0-23Feb2026.pdf 586a462f9bd87deb7b30645276d3a9cc97cc8061374e2c1b767eb7706a9975b3
+fetch https://mof.gov.ae/wp-content/uploads/2026/10/UAE-Electronic-Invoicing-Guidelines_En.pdf \
+	mof/UAE-Electronic-Invoicing-Guidelines_V2.1-25Nov2026.pdf bed76e6cab7f3893a6ff9b0c190a15f8775e20cfcf893339e1bb75a861f7c5fb
+fetch https://mof.gov.ae/wp-content/uploads/2026/10/UAE-Electronic-Invoice-Mandatory-Field-Requirements.pdf \
+	mof/UAE-Electronic-Invoice-mandatory-fields_V1.1-28Oct2026.pdf cc7090af816eb35e7d205328de0fc245df0d682f5e9b90f1c682526b52394c88
 for f in mof/*.pdf; do pdftotext -layout "$f" "${f%.pdf}.txt" 2>/dev/null || true; done
 
 fetch https://docs.peppol.eu/poac/ae/pint-ae/resources.zip pint-ae/resources.zip \
