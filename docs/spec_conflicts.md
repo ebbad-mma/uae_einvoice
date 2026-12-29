@@ -176,3 +176,15 @@ The schema sequence for `CreditNoteLineType` is `... InvoicePeriod, OrderLineRef
 **Our interpretation:** follow the validator. A number without a type is not sent. On commercial invoices (480/81), where the number is mandatory (`ibr-136-ae`), the user must choose a type.
 
 **Request:** Limit `ibr-180-ae` to buyers in the UAE, or state which type a foreign company registration number should use.
+
+---
+
+## 12. VAT rate of a document-level discount on reverse-charge items
+
+**Evidence for zero:** `aligned-ibrp-ae-06` (and `ae-07` for charges) in PINT AE 1.0.4: the rate of a document-level allowance in category AE must be zero.
+
+**Evidence against zero:** the same rule in the version A-Cube's sandbox runs (seen on 2026-12-29) says the rate must be greater than zero, and refuses the document with HTTP 422.
+
+**Our interpretation:** no value passes both, so a discount on the invoice total is stated on the reverse-charge lines themselves (IBT-136), which carry no rate of their own.
+
+**Request:** Confirm the rate, and which version of the rules the ASPs must run.

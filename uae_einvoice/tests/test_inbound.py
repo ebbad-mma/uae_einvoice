@@ -332,6 +332,14 @@ class TestInbound(TestCase):
 		self.assertEqual(len(log.document_number), 140)
 		self.assertNotIn("<img", log.review_notes)
 
+	def test_line_discount_is_in_the_rate(self):
+		discounted = line(w.SUPPLIER_PART_NO, "Goods", 2, 100)
+		discounted.allowance, discounted.allowance_reason = D(50), "Discount"
+		discounted.net_amount, discounted.vat_aed, discounted.amount_aed = D(150), D("7.50"), D("157.50")
+		log, pi = self.receive(document([discounted]))
+		self.assertEqual((pi.items[0].rate, pi.grand_total), (75, 157.5))
+		self.assertEqual(log.status, "Draft Created", log.review_notes)
+
 	def test_doctype_is_refused(self):
 		xml = to_xml(document([line(w.SUPPLIER_PART_NO, "Goods", 1, 100)]))
 		start = xml.index(b"<Invoice")

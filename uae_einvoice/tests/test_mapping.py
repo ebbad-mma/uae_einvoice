@@ -706,4 +706,7 @@ class TestRoundingOfPrices(MappingTestCase):
 			apply_discount_on="Grand Total",
 			discount_amount=10,
 		)
-		self.assert_valid(build(si))
+		inv = build(si)
+		self.assert_valid(inv)
+		self.assertGreater(inv.lines[0].allowance, 0)
+		self.assertEqual({ac.category.code for ac in inv.allowances_charges}, {"S"})

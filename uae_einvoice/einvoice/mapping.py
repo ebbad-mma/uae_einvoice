@@ -315,15 +315,18 @@ class Mapper:
 				continue
 			item = frappe.get_cached_doc("Item", row.item_code)
 
+			line_discount = Decimal(0)
 			if inclusive:
 				net_amount, net_price, gross = dec(row.net_amount) * s, dec(row.net_rate), dec(row.net_rate)
 			else:
 				net_amount, net_price = dec(row.amount) * s, dec(row.rate)
 				gross = max(dec(row.price_list_rate), net_price)
-				categories.setdefault((category.code, category.percent), category)
-				discount_by_category[(category.code, category.percent)] += (
-					dec(row.amount) - dec(row.net_amount)
-				) * s
+				discount = (dec(row.amount) - dec(row.net_amount)) * s
+				if category.code == "AE":
+					line_discount = money(discount)  # spec_conflicts.md 12: not at document level
+				else:
+					categories.setdefault((category.code, category.percent), category)
+					discount_by_category[(category.code, category.percent)] += discount
 
 			exact_price = price_for_amount(net_price, dec(row.qty) * s, money(net_amount))
 			gross, net_price = max(gross, exact_price), exact_price
@@ -336,7 +339,9 @@ class Mapper:
 					id=str(row.idx),
 					quantity=dec(row.qty) * s,
 					unit_code=self.unit_code(row),
-					net_amount=money(net_amount),
+					net_amount=money(net_amount) - line_discount,
+					allowance=line_discount or None,
+					allowance_reason="Discount" if line_discount else None,
 					name=row.item_name,
 					description=plain_text(row.description) or row.item_name,
 					category=category,

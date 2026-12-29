@@ -399,12 +399,15 @@ class Matcher:
 			)
 
 		uom = self.match_uom(line, item_code)
+		rate = flt(line.net_price) / flt(line.base_quantity or 1)
+		if line.quantity and abs(flt(line.quantity) * rate - flt(line.net_amount)) > TOTAL_TOLERANCE:
+			rate = flt(line.net_amount) / flt(line.quantity)  # the line has its own discount or charge
 		row = {
 			"item_code": item_code,
 			"item_name": line.name or None,
 			"description": line.description or line.name,
 			"qty": flt(line.quantity) * sign,
-			"rate": flt(line.net_price) / flt(line.base_quantity or 1),
+			"rate": rate,
 			"uom": uom,
 			"item_tax_template": self.match_tax_template(line),
 		}

@@ -23,7 +23,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - After changing from Sandbox to Production, waiting sandbox invoices would have been sent for real, and invoices accepted by the sandbox could not be issued.
 - Opening invoices were sent as new e-invoices.
 - Invoices whose prices include VAT often failed `ibr-147-ae`, because ERPNext rounds the price without VAT. The same rule failed when quantity x price ended on half a cent.
-- A discount on the total failed validation when the invoice had reverse-charge items.
+- A discount on the total failed validation when the invoice had reverse-charge items. It is now stated on those lines, because PINT AE 1.0.4 and A-Cube disagree about its VAT rate at document level (`docs/spec_conflicts.md` 12).
+- A discount on a line of a received e-invoice was missing from the draft's price.
 - Lines so cheap that their VAT rounds to zero were reported as charged 0%.
 - Descriptions showed `&amp;` for "&", and pasted control characters stopped an invoice.
 - Received e-invoices: one that ERPNext refused as a draft stayed at Received and could not be reprocessed; unreadable numbers and over-long values stopped the import; documents with a DOCTYPE are refused.

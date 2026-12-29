@@ -156,8 +156,6 @@ def add_allowance_charge(parent, ac: AllowanceCharge, currency: str):
 	category = ac.category
 	if category.code == "E" and category.percent is None:
 		category = replace(category, percent=Decimal(0))  # aligned-ibrp-e-06 and e-07
-	elif category.code == "AE":
-		category = replace(category, percent=Decimal(0))  # aligned-ibrp-ae-06 and ae-07; lines say 5
 	add_tax_category(el, "TaxCategory", category)
 
 
