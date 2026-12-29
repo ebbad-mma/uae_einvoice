@@ -17,6 +17,7 @@ from frappe.utils import cstr, flt, getdate, strip_html_tags
 
 from uae_einvoice import codelists
 from uae_einvoice.compat import item_wise_tax
+from uae_einvoice.einvoice.advances import has_deductions
 from uae_einvoice.einvoice.model import (
 	Address,
 	AllowanceCharge,
@@ -178,7 +179,14 @@ class Mapper:
 		if frappe.get_cached_value("Company", si.company, "default_currency") != "AED":
 			self.error(_("Only companies with AED as default currency are supported."))
 		if any(dec(a.allocated_amount) for a in si.get("advances") or []):
-			self.error(_("Invoices with allocated advances are not supported yet. Remove the advances."))
+			self.error(
+				_(
+					"A payment cannot be allocated as an advance here. An advance needs its own tax invoice: "
+					"create one with the advance item, then use Deduct Advance on this invoice."
+				)
+			)
+		if has_deductions(si) and dec(si.discount_amount):
+			self.error(_("Additional discounts cannot be combined with an advance deduction."))
 		if dec(si.discount_amount) and si.apply_discount_on == "Grand Total":
 			self.error(
 				_("Additional discount on Grand Total is not supported. Apply the discount on Net Total.")
@@ -238,6 +246,7 @@ class Mapper:
 
 		lines, discount_by_category, categories = [], defaultdict(Decimal), {}
 		self.line_vat_doc: dict[str, Decimal] = {}
+		deductions = []
 		for row in si.items:
 			if dec(row.qty) * s < 0:
 				self.error(
@@ -245,6 +254,9 @@ class Mapper:
 				)
 				continue
 			category = self.line_category(row)
+			if row.get("uae_advance_invoice"):
+				deductions.append((category, dec(row.net_amount) * -s, line_vat[row.name][0] * -s))
+				continue
 			item = frappe.get_cached_doc("Item", row.item_code)
 
 			if inclusive:
@@ -287,6 +299,7 @@ class Mapper:
 			)
 			self.line_vat_doc[lines[-1].id] = vat_doc  # unrounded, for the subtotals
 			self.check_line(row, lines[-1], item)
+		self.deduct_advances(lines, deductions)
 
 		allowances = [
 			AllowanceCharge(False, money(amount), categories[key], reason="Discount", reason_code="95")
@@ -294,6 +307,49 @@ class Mapper:
 			if money(amount)
 		]
 		return lines, allowances
+
+	def deduct_advances(self, lines: list[Line], deductions: list[tuple]):
+		"""MoF guidelines 17.1.1: show the balance on the lines, not a negative line. The
+		advance is shared between the lines of its own VAT category, by their value."""
+		totals: dict[tuple, list] = {}
+		for category, net, vat in deductions:
+			group = totals.setdefault(category_key(category), [Decimal(0), Decimal(0)])
+			group[0] += net
+			group[1] += vat
+		reason = _("Advance payment already invoiced")
+		for key, (net, vat) in totals.items():
+			targets = [line for line in lines if category_key(line.category) == key and line.net_amount > 0]
+			base = sum((line.net_amount for line in targets), Decimal(0))
+			if net > base:
+				self.error(
+					_(
+						"The advance of {0} is more than the {1} invoiced with the same VAT category ({2}). "
+						"An advance can only be deducted from items with the VAT treatment it was invoiced with."
+					).format(f"{net:,.2f}", f"{base:,.2f}", key[0])
+				)
+				continue
+			# Rounding the running total, not each share, keeps the shares adding up exactly.
+			running, allocated = Decimal(0), Decimal(0)
+			for line in targets:
+				running += line.net_amount
+				share = money(net * running / base) - allocated
+				allocated += share
+				self.line_vat_doc[line.id] -= vat * line.net_amount / base
+				if not share:
+					continue
+				line.allowance, line.allowance_reason = share, reason
+				line.net_amount -= share
+				line_vat = self.line_vat_doc[line.id]
+				line.amount_aed = to_aed(line.net_amount + line_vat, self.si.conversion_rate)
+				if line.vat_aed is not None:
+					line.vat_aed = to_aed(line_vat, self.si.conversion_rate)
+
+	def advance_invoices(self) -> list[PrecedingInvoice]:
+		names = dict.fromkeys(row.uae_advance_invoice for row in self.si.items if row.get("uae_advance_invoice"))
+		return [
+			PrecedingInvoice(name, getdate(frappe.db.get_value("Sales Invoice", name, "posting_date")))
+			for name in names
+		]
 
 	def line_category(self, row) -> TaxCategory:
 		code = vat_category(row, self.si)
@@ -632,6 +688,10 @@ class Mapper:
 				"Reverse charge applies (VAT payable by the recipient) on: "
 				+ ", ".join(names.get(t, t) for t in rcm_types)
 			)  # Q-19
+		if not si.is_return and (advances := self.advance_invoices()):
+			notes.append(
+				"Balance after advance payments already invoiced: " + ", ".join(a.id for a in advances)
+			)
 		inv.note = "\n".join(notes) or None
 		if si.get("uae_vat_point_date") and not inv.is_credit_note:
 			inv.vat_point_date = getdate(si.uae_vat_point_date)
@@ -675,6 +735,8 @@ class Mapper:
 					getdate(frappe.db.get_value("Sales Invoice", si.return_against, "posting_date")),
 				)
 			]
+		elif not si.is_return:
+			inv.preceding_invoices = self.advance_invoices()
 		if inv.is_credit_note:
 			inv.credit_reason_code = si.get("uae_credit_reason") or None
 			if not inv.credit_reason_code:
@@ -748,6 +810,10 @@ class Mapper:
 			self.error(_("Billing frequency 'Other' must be explained in Remarks."))
 		if any(line.category.code == "AE" for line in inv.lines) and not inv.buyer.vat_id:
 			self.error(_("Reverse charge requires the customer's TRN."))
+
+
+def category_key(category: TaxCategory) -> tuple:
+	return category.code, category.percent, category.exemption_reason_code
 
 
 def vat_category(row, si) -> str | None:

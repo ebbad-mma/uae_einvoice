@@ -42,6 +42,7 @@ jinja = {"methods": ["uae_einvoice.einvoice.render.render_einvoice"]}
 
 doctype_js = {
 	"Sales Invoice": "public/js/sales_invoice.js",
+	"Sales Order": "public/js/sales_order.js",
 	"Purchase Invoice": "public/js/purchase_invoice.js",
 }
 
@@ -53,8 +54,19 @@ doc_events = {
 	"Customer": {"validate": "uae_einvoice.validators.validate_party"},
 	"Supplier": {"validate": "uae_einvoice.validators.validate_party"},
 	"UOM": {"before_insert": "uae_einvoice.install.set_default_uom_code"},
-	# Only queues a background job; never blocks or fails the submission.
-	"Sales Invoice": {"on_submit": "uae_einvoice.einvoice.jobs.on_submit"},
+	# jobs.on_submit only queues a background job; it never blocks or fails the submission.
+	"Sales Invoice": {
+		"validate": "uae_einvoice.einvoice.advances.validate_sales_invoice",
+		"before_submit": "uae_einvoice.einvoice.advances.lock_advances",
+		"before_cancel": "uae_einvoice.einvoice.advances.lock_advances",
+		"on_submit": [
+			"uae_einvoice.einvoice.advances.check_balances",
+			"uae_einvoice.einvoice.jobs.on_submit",
+		],
+		"on_cancel": "uae_einvoice.einvoice.advances.check_balances",
+	},
+	"Sales Order": {"validate": "uae_einvoice.einvoice.advances.check_negative_rates"},
+	"Delivery Note": {"validate": "uae_einvoice.einvoice.advances.check_negative_rates"},
 }
 
 # Scheduled jobs

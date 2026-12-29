@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import difflib
 import os
+import re
 from pathlib import Path
 
 from lxml import etree
@@ -39,6 +40,8 @@ def normalise(xml: bytes) -> str:
 	for path, placeholder in VOLATILE.items():
 		for el in root.xpath(path, namespaces=NS):
 			el.text = placeholder
+	for el in root.xpath("cbc:Note", namespaces=NS):  # names of advance invoices
+		el.text = re.sub(r"ACC-SINV-\d+-\d+", "{PRECEDING_NUMBER}", el.text)
 	return etree.tostring(root, encoding="unicode", pretty_print=True)
 
 

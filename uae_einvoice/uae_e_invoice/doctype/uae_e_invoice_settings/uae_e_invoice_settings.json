@@ -32,7 +32,8 @@
   "inbound_fallback_item",
   "section_companies",
   "companies",
-  "vat_accounts"
+  "vat_accounts",
+  "restrict_negative_rates"
  ],
  "fields": [
   {
@@ -206,12 +207,19 @@
    "fieldtype": "Table",
    "label": "VAT Accounts",
    "options": "UAE E-Invoice VAT Account"
+  },
+  {
+   "fieldname": "restrict_negative_rates",
+   "fieldtype": "Check",
+   "label": "Allow Negative Rates Only for Advances",
+   "default": "0",
+   "description": "Set when customer advances are set up. ERPNext must then allow negative rates; this keeps blocking them on every line that does not deduct an advance."
   }
  ],
  "hide_toolbar": 0,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-29 12:00:00.000000",
+ "modified": "2026-12-29 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "UAE E-Invoice",
  "name": "UAE E-Invoice Settings",

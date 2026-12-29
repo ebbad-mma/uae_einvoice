@@ -163,6 +163,11 @@ def add_line(parent, line: Line, inv: EInvoice):
 		period = cac(el, "InvoicePeriod")
 		cbc(period, "StartDate", line.period_start and fmt_date(line.period_start))
 		cbc(period, "EndDate", line.period_end and fmt_date(line.period_end))
+	if line.allowance:
+		allowance = cac(el, "AllowanceCharge")
+		cbc(allowance, "ChargeIndicator", "false")
+		cbc(allowance, "AllowanceChargeReason", line.allowance_reason)
+		amount(allowance, "Amount", line.allowance, inv.currency)
 
 	item = cac(el, "Item")
 	cbc(item, "Description", line.description)

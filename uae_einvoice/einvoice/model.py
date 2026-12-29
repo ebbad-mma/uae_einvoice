@@ -120,6 +120,8 @@ class Line:
 	amount_aed: Decimal  # BTAE-10, line amount payable in AED (includes VAT)
 	vat_aed: Decimal | None  # BTAE-08, omitted for category E (ibr-163-ae)
 	base_quantity: Decimal = Decimal(1)  # IBT-149
+	allowance: Decimal | None = None  # IBT-136
+	allowance_reason: str | None = None  # IBT-139
 	seller_item_id: str | None = None  # IBT-155
 	gtin: str | None = None  # IBT-157 with scheme 0160
 	item_type: str | None = None  # BTAE-13: G, S, B

@@ -84,6 +84,18 @@ class UAEEInvoiceSettings(Document):
 						"Row {0}: a Payee Bank Account is required when the payment means is 30 (credit transfer)."
 					).format(row.idx)
 				)
+			if row.advance_account:
+				company, root_type, is_group = frappe.db.get_value(
+					"Account", row.advance_account, ["company", "root_type", "is_group"]
+				)
+				if company != row.company or root_type != "Liability" or is_group:
+					frappe.throw(
+						_("Row {0}: {1} must be a liability account of {2}, and not a group.").format(
+							row.idx, frappe.bold(row.advance_account), row.company
+						)
+					)
+			if row.advance_item and frappe.get_cached_value("Item", row.advance_item, "is_stock_item"):
+				frappe.throw(_("Row {0}: the Advance Item must not be a stock item.").format(row.idx))
 			if row.bank_account:
 				bank_company = frappe.db.get_value("Bank Account", row.bank_account, "company")
 				if bank_company and bank_company != row.company:

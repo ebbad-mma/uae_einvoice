@@ -87,6 +87,13 @@ def _item_wise_tax_v16(doc) -> list[LineTax]:
 	]
 
 
+def _row_rate(item, tax, rate) -> float:
+	"""v15 keeps one rate per item code. Rows of the same item can have different Item Tax
+	Templates, so read each row's own rate, as ERPNext does when it calculates the tax."""
+	overrides = json.loads(item.get("item_tax_rate") or "{}")
+	return float(overrides.get(tax.get("account_head"), tax.get("rate") or rate) or 0)
+
+
 def _item_wise_tax_v15(doc) -> list[LineTax]:
 	conversion_rate = float(doc.conversion_rate or 1)
 	rows_by_key: dict[str, list] = {}
@@ -99,9 +106,13 @@ def _item_wise_tax_v15(doc) -> list[LineTax]:
 		for key, value in detail.items():
 			rate, amount = (list(value) + [0, 0])[:2] if isinstance(value, list) else (value, 0)
 			items = rows_by_key.get(key) or []
-			total_net = sum(float(i.net_amount or 0) for i in items)
-			for item in items:
-				share = float(item.net_amount or 0) / total_net if total_net else 1 / len(items)
+			rates = [_row_rate(item, tax, rate) for item in items]
+			weights = [float(i.net_amount or 0) * r for i, r in zip(items, rates, strict=True)]
+			if not sum(weights):
+				weights = [float(i.net_amount or 0) for i in items]
+			total = sum(weights)
+			for item, rate, weight in zip(items, rates, weights, strict=True):
+				share = weight / total if total else 1 / len(items)
 				line_amount = float(amount or 0) * share
 				result.append(
 					LineTax(

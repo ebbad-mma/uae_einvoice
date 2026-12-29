@@ -10,7 +10,11 @@
   "enabled",
   "default_payment_means_code",
   "bank_account",
-  "purchase_taxes_template"
+  "purchase_taxes_template",
+  "section_advances",
+  "advance_item",
+  "column_break_advances",
+  "advance_account"
  ],
  "fields": [
   {
@@ -56,11 +60,34 @@
    "in_list_view": 1,
    "label": "Purchase Taxes Template",
    "options": "Purchase Taxes and Charges Template"
+  },
+  {
+   "fieldname": "section_advances",
+   "fieldtype": "Section Break",
+   "label": "Customer Advances"
+  },
+  {
+   "fieldname": "advance_item",
+   "fieldtype": "Link",
+   "options": "Item",
+   "label": "Advance Item",
+   "description": "Used on advance invoices. Click Set Up Customer Advances to create it."
+  },
+  {
+   "fieldname": "column_break_advances",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "advance_account",
+   "fieldtype": "Link",
+   "options": "Account",
+   "label": "Customer Advances Account",
+   "description": "Liability account that holds advances until the final invoice."
   }
  ],
  "istable": 1,
  "links": [],
- "modified": "2026-10-14 18:30:00.000000",
+ "modified": "2026-12-29 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "UAE E-Invoice",
  "name": "UAE E-Invoice Company",

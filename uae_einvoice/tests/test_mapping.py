@@ -312,9 +312,9 @@ class TestBlocked(MappingTestCase):
 	def test_allocated_advances(self):
 		si = w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_SERVICE, 1, 100)], submit=False)
 		si.append(
-			"advances", {"reference_type": "Payment Entry", "reference_name": "PE-X", "allocated_amount": 50}
+			"Deduct Advance", {"reference_type": "Payment Entry", "reference_name": "PE-X", "allocated_amount": 50}
 		)
-		self.assert_blocked(si, "advances")
+		self.assert_blocked(si, "Deduct Advance")
 
 	def test_consumer_customer_is_not_applicable(self):
 		si = w.make_invoice(w.CUSTOMER_NOT_ONBOARDED, [(w.ITEM_SERVICE, 1, 100)], submit=False)

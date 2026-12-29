@@ -32,6 +32,9 @@ frappe.ui.form.on("Sales Invoice", {
 	},
 
 	refresh(frm) {
+		if (frm.doc.docstatus === 0 && !frm.doc.is_return) {
+			frm.add_custom_button(__("Deduct Advance"), () => uae_einvoice.deduct_advance(frm), __("Get Items From"));
+		}
 		if (frm.doc.docstatus !== 1 && !frm.doc.uae_einvoice_log) return;
 		frappe
 			.call(`${uae_einvoice.API}.get_status`, { sales_invoice: frm.doc.name })
@@ -131,4 +134,111 @@ uae_einvoice.print_einvoice = function (log) {
 		no_letterhead: 1,
 	});
 	window.open(frappe.urllib.get_full_url(`/printview?${params}`));
+};
+
+// Customer advances (MoF guidelines, Appendix 5): adds one negative line per advance
+// invoice. The e-invoice shows the balance on the items instead of the negative line.
+uae_einvoice.deduct_advance = async function (frm) {
+	if (!frm.doc.customer || !frm.doc.company) {
+		frappe.msgprint(__("Select the customer first."));
+		return;
+	}
+	const items = (frm.doc.items || []).filter((row) => row.item_code);
+	const { message: advances } = await frappe.call({
+		method: "uae_einvoice.einvoice.advances.get_open_advances",
+		args: {
+			company: frm.doc.company,
+			customer: frm.doc.customer,
+			currency: frm.doc.currency,
+			exclude: frm.is_new() ? null : frm.doc.name,
+			sales_orders: JSON.stringify([...new Set(items.map((row) => row.sales_order).filter(Boolean))]),
+		},
+		freeze: true,
+	});
+	const key = (row) => `${row.advance_invoice || row.uae_advance_invoice}::${row.item_tax_template || ""}`;
+	const used = new Set(items.filter((row) => row.uae_advance_invoice).map(key));
+	const open = (advances || []).filter((row) => !used.has(key(row)));
+	if (!open.length) {
+		frappe.msgprint(__("This customer has no advance invoices in {0} left to deduct.", [frm.doc.currency]));
+		return;
+	}
+
+	// Never suggest more than the items with the same VAT treatment are worth.
+	const room = {};
+	items.forEach((row) => {
+		const template = row.item_tax_template || "";
+		room[template] = (room[template] || 0) + flt(row.net_amount || row.amount);
+	});
+	open.forEach((row) => {
+		const template = row.item_tax_template || "";
+		row.deduct = Math.max(0, Math.min(row.available, flt(room[template])));
+		room[template] = flt(room[template]) - row.deduct;
+	});
+
+	const dialog = new frappe.ui.Dialog({
+		title: __("Deduct Advance"),
+		size: "large",
+		fields: [
+			{
+				fieldname: "help",
+				fieldtype: "HTML",
+				options: `<p class="text-muted">${__(
+					"Amounts are before VAT. An advance can only be deducted from items with the same VAT treatment."
+				)}</p>`,
+			},
+			{
+				fieldname: "advances",
+				fieldtype: "Table",
+				cannot_add_rows: true,
+				cannot_delete_rows: true,
+				in_place_edit: true,
+				data: open,
+				fields: [
+					{ fieldname: "advance_invoice", fieldtype: "Link", options: "Sales Invoice", label: __("Advance Invoice"), in_list_view: 1, read_only: 1, columns: 3 },
+					{ fieldname: "posting_date", fieldtype: "Date", label: __("Date"), in_list_view: 1, read_only: 1, columns: 2 },
+					{ fieldname: "item_tax_template", fieldtype: "Data", label: __("VAT"), in_list_view: 1, read_only: 1, columns: 2 },
+					{ fieldname: "available", fieldtype: "Float", precision: 2, label: __("Left"), in_list_view: 1, read_only: 1, columns: 1 },
+					{ fieldname: "deduct", fieldtype: "Float", precision: 2, label: __("Deduct"), in_list_view: 1, columns: 2 },
+				],
+			},
+		],
+		primary_action_label: __("Deduct"),
+		primary_action() {
+			const chosen = dialog.fields_dict.advances.df.data.filter((row) => flt(row.deduct) > 0);
+			const wrong = chosen.find((row) => flt(row.deduct, 2) > flt(row.available, 2));
+			if (wrong) {
+				frappe.msgprint(__("Only {0} is left on {1}.", [format_number(wrong.available), wrong.advance_invoice]));
+				return;
+			}
+			dialog.hide();
+			chosen.forEach((row) => uae_einvoice.add_deduction(frm, row));
+			frm.refresh_field("items");
+			frm.cscript.calculate_taxes_and_totals();
+			frm.dirty();
+		},
+	});
+	dialog.show();
+};
+
+// Values are set directly: selecting the item would fetch its price and overwrite the rate.
+uae_einvoice.add_deduction = function (frm, row) {
+	const rate = -flt(row.deduct, 2);
+	Object.assign(frm.add_child("items"), {
+		item_code: row.item_code,
+		item_name: row.item_name,
+		description: __("Less: advance invoice {0}", [row.advance_invoice]),
+		uom: row.uom,
+		stock_uom: row.uom,
+		conversion_factor: 1,
+		qty: 1,
+		stock_qty: 1,
+		price_list_rate: 0,
+		rate: rate,
+		amount: rate,
+		income_account: row.income_account,
+		cost_center: row.cost_center,
+		item_tax_template: row.item_tax_template,
+		item_tax_rate: row.item_tax_rate || "{}",
+		uae_advance_invoice: row.advance_invoice,
+	});
 };
