@@ -5,9 +5,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- Customer advances (MoF guidelines, Appendix 5): advance invoice from a Sales Order, **Deduct Advance** on the final invoice, balances that cannot be overdrawn, and one-click setup.
+- Freight and other charges as document-level charges, split by VAT category, and additional discounts on Grand Total.
+- Transaction types free zone, deemed supply, summary invoice, continuous supply, disclosed agent billing and e-commerce, alone or combined.
+- **UAE E-Invoice Readiness** report: missing setup and master data, and a trial run of recent invoices without sending.
+- Received e-invoices that this site sent itself get the status Own Copy instead of Needs Review.
+
 ### Changed
 - Exports follow the MoF guidelines V2.1: a customer outside the UAE is no longer enough. The delivery must not be in the UAE and a line must be zero rated, or the user ticks **Export** or the new **Not an Export**. The reason is shown with the invoice type.
 - Companies without a TRN: no VAT account is needed, commercial invoices with their TIN are tested, and lines that charge VAT or an override to a tax invoice are blocked with a clear message.
+- Fixed on ERPNext v15: one item used on two lines with different VAT treatments got the wrong VAT per line.
 - Fixed on ERPNext v15: invoices in a foreign currency with 5% VAT were blocked, because the VAT per line was read in the wrong currency.
 - Reviewed against MoF guidelines V2.1 (25 November 2026) and mandatory fields V1.1 (28 October 2026); see `docs/specs/VERSIONS.md`.
 

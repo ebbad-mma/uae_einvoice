@@ -549,7 +549,10 @@ class Mapper:
 	# Type and flags ----------------------------------------------------------------
 
 	def transaction_flags(self) -> str:
-		flags = [1 if self.si.get(f) else 0 for f in FLAG_FIELDS]
+		source = self.si
+		if source.is_return and source.return_against and not any(source.get(f) for f in FLAG_FIELDS):
+			source = frappe.get_doc("Sales Invoice", source.return_against)  # the fields are no_copy
+		flags = [1 if source.get(f) else 0 for f in FLAG_FIELDS]
 		flags[7] = int(self.is_export())
 		return "".join(map(str, flags))
 
@@ -680,8 +683,8 @@ class Mapper:
 		):
 			self.error(
 				_(
-					"Customer {0}: enter their tax number in Tax ID. It is required when the customer has "
-					"no Peppol Endpoint ID and the invoice is not an export."
+					"Customer {0}: enter their tax number in Tax ID (or UAE TIN). It is required when the "
+					"e-invoice cannot be addressed to the customer directly and is not an export."
 				).format(cu.name)
 			)
 		return Party(
@@ -814,6 +817,9 @@ class Mapper:
 		inv.customs_reference = si.get("uae_customs_ref") or None
 		inv.project_reference = si.get("project") or None
 		inv.beneficiary_id = si.get("uae_beneficiary_id") or None
+		if inv.transaction_flags[0] == "1" and not inv.beneficiary_id:
+			# MoF guidelines 10.4 #1: usually the customer is the beneficiary.
+			inv.beneficiary_id = inv.buyer.vat_id or inv.buyer.identifier or inv.buyer.legal_id
 		inv.principal_id = si.get("uae_principal_trn") or None
 
 	def currency(self, inv: EInvoice):
@@ -898,22 +904,35 @@ class Mapper:
 			inv.delivery = Delivery(address=address, incoterms=incoterm)
 
 	def check_scenario_rules(self, inv: EInvoice):
-		# Only Export (position 8) is built and tested in v1; the other transaction types are
-		# a later phase (field_mapping.md section 14). Block rather than send them untested.
-		for field, bit in zip(FLAG_FIELDS[:7], inv.transaction_flags, strict=False):
-			if bit == "1":
-				label = frappe.get_meta("Sales Invoice").get_label(field)
-				self.error(
-					_("Transaction type {0} is not supported yet. Untick it or contact support.").format(
-						frappe.bold(label)
+		# ERPNext has no profit margin scheme: it would charge VAT on the full price.
+		if inv.transaction_flags[2] == "1":
+			self.error(_("The Margin Scheme is not supported: ERPNext cannot calculate VAT on the margin."))
+		if inv.type_code in ("480", "81"):  # ibr-157-ae
+			for index in (1, 3):
+				if inv.transaction_flags[index] == "1":
+					self.error(
+						_("{0} needs a tax invoice: at least one line must be taxable.").format(
+							frappe.bold(frappe.get_meta("Sales Invoice").get_label(FLAG_FIELDS[index]))
+						)
 					)
-				)
 		if inv.transaction_flags[0] == "1" and not inv.beneficiary_id:
-			self.error(_("Free zone supplies need a Beneficiary TRN/TIN."))
+			self.error(
+				_(
+					"Free zone supplies need a Beneficiary TRN/TIN. The customer's own number is used when they "
+					"are the beneficiary, but this customer has none."
+				)
+			)
 		if inv.transaction_flags[5] == "1" and not inv.principal_id:
 			self.error(_("Disclosed agent billing needs the Principal TRN."))
+		if inv.transaction_flags[5] == "1" and inv.principal_id:
+			if not is_valid_trn(inv.principal_id):
+				self.error(_("Principal TRN {0} is not a valid TRN.").format(inv.principal_id))
+			elif inv.principal_id == inv.seller.vat_id:  # ibr-176-ae
+				self.error(_("The Principal TRN must not be your own TRN."))
 		if inv.transaction_flags[3] == "1" and not (inv.period_start or inv.period_end):
 			self.error(_("Summary invoices need the invoicing period (From Date / To Date)."))
+		if inv.billing_frequency and not (inv.period_start or inv.period_end):  # ibr-co-19
+			self.error(_("A Billing Frequency needs the invoicing period (From Date / To Date)."))
 		if inv.billing_frequency == "OTH" and not inv.note:
 			self.error(_("Billing frequency 'Other' must be explained in Remarks."))
 		if any(line.category.code == "AE" for line in inv.lines) and not inv.buyer.vat_id:

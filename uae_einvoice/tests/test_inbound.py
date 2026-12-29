@@ -155,6 +155,18 @@ class TestInbound(TestCase):
 		self.assertEqual(pi.uae_einvoice_log, log.name)
 		self.assertEqual(log.document_number, inv.number)
 
+	def test_own_invoice_coming_back_needs_no_review(self):
+		inv = document(
+			[line(w.SUPPLIER_PART_NO, "Goods", 1, 100)], buyer_tin="1008888888", buyer_trn="100888888800003"
+		)
+		log, _pi = self.receive(inv)
+		self.assertEqual(log.status, "Needs Review")  # not ours to book, and not sent by us
+		frappe.get_doc(
+			{"doctype": LOG, "direction": "Outbound", "status": "Accepted", "uuid": inv.uuid}
+		).insert()
+		log, pi = self.receive(inv, reference="IN-own-copy-" + inv.number)
+		self.assertEqual((log.status, pi), ("Own Copy", None))
+
 	def test_unknown_supplier_is_flagged_and_can_be_reprocessed(self):
 		trn = "100888888800003"
 		log, pi = self.receive(document([line(w.SUPPLIER_PART_NO, "Goods", 1, 100)], seller_trn=trn))

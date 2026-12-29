@@ -9,7 +9,8 @@ state. Rules (from the brief):
 - A supplier is never created automatically. Without a matched company and supplier no
   draft is made; the log is Needs Review and can be reprocessed after the fix.
 
-Status flow (inbound): Received, then Draft Created (everything matched) or Needs Review.
+Status flow (inbound): Received, then Draft Created (everything matched), Needs Review, or
+Own Copy (this site sent it, to a company it does not handle).
 Failed is used when the document cannot be read at all.
 """
 
@@ -154,6 +155,10 @@ def process_inbound(log_name: str):
 		log.db_set("company", matcher.company)
 	notes = "\n".join(f"- {n}" for n in matcher.notes)
 
+	if pi is None and not matcher.company and _sent_by_this_site(inv.uuid):
+		# One ASP login can own several companies, so what one sends to another comes back.
+		log.set_status("Own Copy", review_notes=None)
+		return
 	if pi is None:
 		log.set_status("Needs Review", review_notes=notes)
 		return
@@ -167,6 +172,12 @@ def process_inbound(log_name: str):
 		)
 	log.db_set({"reference_doctype": "Purchase Invoice", "reference_name": pi.name})
 	log.set_status("Needs Review" if notes else "Draft Created", review_notes=notes or None)
+
+
+def _sent_by_this_site(document_uuid: str | None) -> bool:
+	return bool(document_uuid) and bool(
+		frappe.db.exists(LOG, {"direction": "Outbound", "uuid": document_uuid})
+	)
 
 
 def _read_xml(log) -> bytes:

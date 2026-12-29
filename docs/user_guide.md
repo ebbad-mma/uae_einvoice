@@ -17,7 +17,11 @@ Contents:
 9. [Receiving e-invoices](#9-receiving-e-invoices)
 10. [Printing an e-invoice](#10-printing-an-e-invoice)
 11. [Error messages and what to do](#11-error-messages-and-what-to-do)
-12. [What is not supported yet](#12-what-is-not-supported-yet)
+12. [Customer advances](#12-customer-advances)
+13. [Freight, charges and discounts](#13-freight-charges-and-discounts)
+14. [Special transaction types](#14-special-transaction-types)
+15. [Check that you are ready](#15-check-that-you-are-ready)
+16. [What is not supported yet](#16-what-is-not-supported-yet)
 
 ---
 
@@ -80,7 +84,7 @@ Set the **UAE VAT Category** on each Item Tax Template, and the **Default UAE VA
 
 ### 3.2 Tell the app which accounts are VAT
 
-In **UAE E-Invoice Settings > VAT Accounts**, add your VAT account(s) for each company. Any other row in an invoice's taxes table (freight, for example) is treated as a charge, and charges are not supported yet (section 12).
+In **UAE E-Invoice Settings > VAT Accounts**, add your VAT account(s) for each company. Any other row in an invoice's taxes table (freight, for example) is treated as a charge (section 13).
 
 ### 3.3 Leave row-wise tax rounding off
 
@@ -293,10 +297,10 @@ The app checks every e-invoice before sending and lists every problem at once. T
 | Row N: no UAE VAT category | Set the UAE VAT Category on the Item Tax Template or the taxes template |
 | Customer X: Legal Registration Type and Number are required on commercial invoices | Fill them in on the customer |
 | Customer address: select the Emirate | Edit the address |
-| Tax row N is not a VAT account | Remove the charge, or add the account to VAT Accounts if it is VAT |
-| Additional discount on Grand Total is not supported | Set "Apply Additional Discount On" to Net Total |
-| Invoices with allocated advances are not supported yet | Remove the allocated advances (section 12) |
-| Transaction type X is not supported yet | Untick it (section 12) |
+| Tax row N: no VAT is charged on this charge | Calculate VAT on it, or choose its VAT category (section 13). If the row is VAT, add its account to VAT Accounts |
+| A payment cannot be allocated as an advance here | Make an advance invoice and deduct it (section 12) |
+| Advance invoice X has N left to deduct | It was already used; lower the amount |
+| A Billing Frequency needs the invoicing period | Fill in From Date and To Date |
 | The generated XML failed validation: rule-id | Contact support with the log number; the rule is listed in the log's Validation Report |
 | ASPAuthError | Check the credentials in Settings, then Resend |
 | Gave up after N attempts | The ASP was unreachable for too long. Check your connection or the ASP's status, then Resend |
@@ -305,14 +309,67 @@ After fixing data on a submitted invoice's master records (customer, item, UOM),
 
 ---
 
-## 12. What is not supported yet
+## 12. Customer advances
+
+When a customer pays in advance, UAE rules want a tax invoice for the advance. The final invoice then covers only the balance and refers to the advance invoice.
+
+**Set up once:** in **UAE E-Invoice Settings**, click **Set Up Customer Advances**. It creates an "Advance Payment" item and a "Customer Advances" liability account for each company. It also lets ERPNext accept negative rates, because the deduction needs one; the app keeps refusing negative rates on every other line of Sales Orders, Delivery Notes and Sales Invoices.
+
+1. **Invoice the advance.** On a submitted Sales Order, choose **Create > Advance Invoice** and enter the percentage. Without an order, make a Sales Invoice with the "Advance Payment" item. Choose the Item Tax Template of the goods or services the advance is for. The amount is posted to Customer Advances, not to income.
+2. **Record the payment** against the advance invoice, as for any invoice.
+3. **Invoice the supply.** Make the final invoice with all its items at full price, then choose **Get Items From > Deduct Advance**, enter the amounts and submit.
+
+In ERPNext the final invoice shows a negative line; it books the full income and clears Customer Advances. In the e-invoice there is no negative line: the advance is taken off the items with the same VAT category, in proportion to their value.
+
+- An advance can be used in parts, and one invoice can deduct several advances.
+- You cannot deduct more than is left, or use an advance from another customer or in another currency.
+- An advance that was already used cannot be cancelled or credited. Credit the final invoice first.
+- Additional discounts and VAT-inclusive prices cannot be combined with a deduction.
+- If the exchange rate changed since the advance, the difference stays in Customer Advances and needs a journal entry. The app warns you.
+
+---
+
+## 13. Freight, charges and discounts
+
+**Charges** are the rows of the taxes table that are not VAT, for example freight.
+
+- **With VAT:** put the charge above the VAT row and set the VAT row to **On Previous Row Total**. The charge then takes the VAT treatment of the items: if half the invoice is zero rated, half the freight is too.
+- **Without VAT**, for example a government levy: choose **UAE VAT Category of This Charge** on the row, zero rated or out of scope.
+
+A charge on reverse-charge items is not supported; add it as an item.
+
+**Additional discounts** work on Net Total and on Grand Total. A discount marked **Is Cash or Non Trade Discount** does not reduce the VAT, so the e-invoice is blocked; record it when the customer pays.
+
+---
+
+## 14. Special transaction types
+
+Tick these on the invoice's **UAE E-Invoice** tab. A credit note takes them from its original invoice. Several can apply to one invoice.
+
+| Type | When | Also needed |
+|---|---|---|
+| Free Zone | The supplier, customer or place of supply is in a free zone | Beneficiary TRN/TIN, if it is not the customer |
+| Deemed Supply | Free goods, gifts or private use that count as a taxable supply | At least one taxable line |
+| Summary Invoice | One invoice for several supplies in a period | From Date and To Date; at least one taxable line |
+| Continuous Supply | Recurring or milestone billing | Recommended: Billing Frequency, which needs From Date / To Date |
+| Disclosed Agent Billing | You invoice as an agent, on behalf of a principal | Principal TRN |
+| Supply Through E-Commerce | Sold through an online shop or platform | A complete delivery address |
+
+---
+
+## 15. Check that you are ready
+
+Open the report **UAE E-Invoice Readiness** before you go live, and again after adding many customers or items. It lists what is missing on your company, customers, units, items and VAT templates, with a link to each record. It also tries your most recent invoices against the UAE rules **without sending them**, so you see what would be refused.
+
+---
+
+## 16. What is not supported yet
 
 These are blocked with a clear message, so they cannot be sent incorrectly:
 
-- Transaction types other than export: free zone, deemed supply, margin scheme, summary invoice, continuous supply, disclosed agent billing and e-commerce.
-- Charges in the taxes table (freight, surcharges).
-- Allocated advance payments.
-- Additional discount on Grand Total.
+- The profit margin scheme: ERPNext cannot calculate VAT on the margin.
+- Payments allocated as advances without an advance invoice (section 12).
+- Charges on reverse-charge items.
 - Debit notes.
 - Companies whose default currency is not AED.
 - Self-billing.

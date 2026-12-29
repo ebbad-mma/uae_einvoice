@@ -404,6 +404,94 @@ class TestGrandTotalDiscount(MappingTestCase):
 				self.assert_valid(inv)
 
 
+class TestTransactionTypes(MappingTestCase):
+	"""Scenarios 11, 12 and 14 to 18 (BTAE-02)."""
+
+	def invoice(self, customer=w.CUSTOMER_ONBOARDED, item=w.ITEM_SERVICE, submit=False, **values):
+		return w.make_invoice(customer, [(item, 1, 100)], submit, **values)
+
+	def test_free_zone(self):
+		inv = build(self.invoice(uae_flag_free_zone=1))
+		self.assert_valid(inv, "free_zone")
+		self.assertEqual((inv.transaction_flags, inv.beneficiary_id), ("10000000", "100987654300003"))
+		inv = build(self.invoice(uae_flag_free_zone=1, uae_beneficiary_id="100555555500003"))
+		self.assert_valid(inv)
+		self.assertEqual(inv.beneficiary_id, "100555555500003")
+
+	def test_deemed_supply(self):
+		inv = build(self.invoice(uae_flag_deemed_supply=1))
+		self.assert_valid(inv, "deemed_supply")
+		self.assertEqual((inv.transaction_flags, inv.buyer.endpoint_id), ("01000000", "9900000097"))
+		self.assertEqual((inv.payment_means, inv.due_date), ([], None))
+
+	def test_summary_invoice(self):
+		si = self.invoice(uae_flag_summary_invoice=1)
+		self.assert_blocked(si, "From Date / To Date")
+		si.from_date, si.to_date = "2026-11-01", "2026-11-30"
+		inv = build(si)
+		self.assert_valid(inv, "summary_invoice")
+		self.assertEqual(inv.transaction_flags, "00010000")
+
+	def test_continuous_supply(self):
+		si = self.invoice(uae_flag_continuous_supply=1, uae_billing_frequency="MTH")
+		self.assert_blocked(si, "From Date / To Date")
+		si.from_date, si.to_date = "2026-11-01", "2026-11-30"
+		inv = build(si)
+		self.assert_valid(inv, "continuous_supply")
+		self.assertEqual((inv.transaction_flags, inv.billing_frequency), ("00001000", "MTH"))
+		si.uae_billing_frequency = "OTH"
+		self.assert_blocked(si, "explained in Remarks")
+
+	def test_disclosed_agent_billing(self):
+		si = self.invoice(uae_flag_agent_billing=1)
+		self.assert_blocked(si, "Principal TRN")
+		for wrong, message in (("123", "not a valid TRN"), (w.COMPANY_TRN, "your own TRN")):
+			si.uae_principal_trn = wrong
+			self.assert_blocked(si, message)
+		si.uae_principal_trn = "100555555500003"
+		inv = build(si)
+		self.assert_valid(inv, "agent_billing")
+		self.assertEqual(inv.transaction_flags, "00000100")
+
+	def test_ecommerce(self):
+		inv = build(self.invoice(uae_flag_ecommerce=1))
+		self.assert_valid(inv, "ecommerce")
+		self.assertEqual((inv.transaction_flags, inv.delivery.address.city), ("00000010", "Abu Dhabi"))
+
+	def test_combined_types(self):
+		inv = build(
+			self.invoice(
+				w.CUSTOMER_FOREIGN,
+				"_UAE Item Z",
+				currency="USD",
+				conversion_rate=3.6725,
+				uae_flag_free_zone=1,
+				uae_flag_continuous_supply=1,
+				uae_flag_ecommerce=1,
+				uae_billing_frequency="QTR",
+				from_date="2026-10-01",
+				to_date="2026-12-31",
+				uae_beneficiary_id="ABN51824753556",
+			)
+		)
+		self.assert_valid(inv, "combined_types")
+		self.assertEqual(inv.transaction_flags, "10001011")
+
+	def test_commercial_invoice_types(self):
+		for flag in ("uae_flag_free_zone", "uae_flag_continuous_supply", "uae_flag_ecommerce"):
+			with self.subTest(flag=flag):
+				inv = build(self.invoice(item="_UAE Item O", **{flag: 1}))
+				self.assert_valid(inv)
+				self.assertEqual(inv.type_code, "480")
+		self.assert_blocked(self.invoice(item="_UAE Item O", uae_flag_deemed_supply=1), "needs a tax invoice")
+
+	def test_credit_note_keeps_the_type(self):
+		original = self.invoice(submit=True, uae_flag_free_zone=1)
+		inv = build(w.make_return(original))
+		self.assert_valid(inv)
+		self.assertEqual((inv.type_code, inv.transaction_flags), ("381", "10000000"))
+
+
 class TestBlocked(MappingTestCase):
 	def test_cash_discount(self):
 		si = w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_SERVICE, 1, 100)], submit=False)
@@ -434,11 +522,11 @@ class TestBlocked(MappingTestCase):
 		si.calculate_taxes_and_totals()
 		self.assert_blocked(si, "Freight", "no VAT is charged", "On Previous Row Total")
 
-	def test_unsupported_transaction_type(self):
+	def test_margin_scheme(self):
 		si = w.make_invoice(
-			w.CUSTOMER_ONBOARDED, [(w.ITEM_SERVICE, 1, 100)], submit=False, uae_flag_free_zone=1
+			w.CUSTOMER_ONBOARDED, [(w.ITEM_SERVICE, 1, 100)], submit=False, uae_flag_margin_scheme=1
 		)
-		self.assert_blocked(si, "Free Zone", "not supported yet")
+		self.assert_blocked(si, "Margin Scheme is not supported")
 
 	def test_debit_note(self):
 		si = w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_SERVICE, 1, 100)], submit=False)
@@ -578,29 +666,8 @@ class TestVatRounding(MappingTestCase):
 class TestLaterScenarios(unittest.TestCase):
 	"""Planned scenarios, kept visible in every test run until they are built."""
 
-	@unittest.skip(LATER + ": #11 free zone (flag 1, beneficiary)")
-	def test_free_zone(self): ...
-
-	@unittest.skip(LATER + ": #12 deemed supply (flag 2, endpoint 9900000097)")
-	def test_deemed_supply(self): ...
-
 	@unittest.skip(LATER + ": #13 margin scheme (category N)")
 	def test_margin_scheme(self): ...
-
-	@unittest.skip(LATER + ": #14 summary invoice (flag 4, invoicing period)")
-	def test_summary_invoice(self): ...
-
-	@unittest.skip(LATER + ": #15 continuous supply (flag 5, billing frequency)")
-	def test_continuous_supply(self): ...
-
-	@unittest.skip(LATER + ": #16 disclosed agent billing (flag 6, principal TRN)")
-	def test_agent_billing(self): ...
-
-	@unittest.skip(LATER + ": #17 e-commerce (flag 7, delivery address)")
-	def test_ecommerce(self): ...
-
-	@unittest.skip(LATER + ": #18 several transaction flags on one invoice")
-	def test_combined_flags(self): ...
 
 	@unittest.skip(LATER + ": #19 item type S/B needs the SAC scheme version (spec_conflicts.md 8)")
 	def test_service_accounting_code(self): ...

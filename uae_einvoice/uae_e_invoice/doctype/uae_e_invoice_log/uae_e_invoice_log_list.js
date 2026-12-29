@@ -11,6 +11,7 @@ frappe.listview_settings["UAE E-Invoice Log"] = {
 			Received: "blue",
 			"Needs Review": "orange",
 			"Draft Created": "green",
+			"Own Copy": "gray",
 		}[doc.status];
 		return [__(doc.status), color || "gray", `status,=,${doc.status}`];
 	},

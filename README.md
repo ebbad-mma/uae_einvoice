@@ -7,6 +7,8 @@ A Frappe app that makes ERPNext compliant with the UAE e-invoicing mandate. It:
 - sends it to an Accredited Service Provider (ASP) through a pluggable adapter
 - tracks the status of each document
 - turns inbound e-invoices into draft Purchase Invoices
+- handles customer advances, freight and charges, exports, free zones and other special invoice types
+- reports what is missing before a company goes live
 
 Supports Frappe/ERPNext v15 and v16. See `CHANGELOG.md` for what is included.
 

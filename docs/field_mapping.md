@@ -258,7 +258,7 @@ The regional field only exists when a company with country UAE was set up throug
 | IBT-147 | Item price discount | 0..1 | - | `cac:Price/cac:AllowanceCharge/cbc:Amount` | IBT-148 - IBT-146 | DER | `ChargeIndicator` = false |
 | BTAE-10 | Line amount payable in AED | 1..1 | T49 | `cac:ItemPriceExtension/cbc:Amount` | (`SII.base_amount` + line VAT in AED), net of its share of document allowances | DER, Q | `ibr-194-ae`: always required. In AED or in document currency: C-2, Q-5 |
 | BTAE-08 | Line VAT amount in AED | 1..1 | T48 | `cac:ItemPriceExtension/cac:TaxTotal/cbc:TaxAmount` | `line_vat` amount × `SI.conversion_rate` | DER, Q | `ibr-104-ae`: required unless E. `ibr-163-ae`: **not allowed** for E. 0 for Z and AE (`ibr-165-ae`, `ibr-162-ae`) |
-| IBG-27 / IBG-28 | Line allowances / charges | 0..n | - | `cac:AllowanceCharge` | Not used; discounts go through the price group | - | |
+| IBG-27 / IBG-28 | Line allowances / charges | 0..n | - | `cac:AllowanceCharge` | Allowance: customer advances (Q-8). Other discounts go through the price group | DER | |
 
 ## 11. Credit-note specifics (ERPNext return Sales Invoice)
 
@@ -338,19 +338,19 @@ All 21 are in the test plan. The **Phase** column is the build order you set: **
 | 3 | **Exports**, including the predefined endpoint 9900000099 | Flag 8, delivery address `ibr-152-ae` | v1 |
 | 4 | **Buyer not on e-invoicing** (predefined 9900000098) | `ibr-135-ae`. Very common during the 2026 to 2027 rollout | v1 |
 | 5 | **Seller without TRN (TIN only)** | `Seller-TIN-identifier.xml`, `ibr-148-ae`, `ibr-177-ae` | Done (2026-12-29) |
-| 6 | **Document-level charges** (surcharges, import VAT paid by an agent) | MoF-G 12.2 #7, #8 | Later (v1 rejects non-VAT tax rows, and that rejection is tested) |
+| 6 | **Document-level charges** (surcharges, import VAT paid by an agent) | MoF-G 12.2 #7, #8 | Done (2026-12-29) |
 | 7 | **Volume-discount credit note** (reason VD, no preceding invoice) | `Volume-discount-credit-note.xml`, `ibr-055-ae` | v1 |
 | 8 | **Partial credit note** | MoF-G 12.2 #4 | v1 (part of credit notes) |
 | 9 | **Rounding adjustment** and the 0.02 subtotal tolerance | MoF-G 12.2 #5, `ibr-co-16`, `aligned-ibrp-s-09` | v1 |
-| 10 | **Advance payments / prepaid amount** | MoF-G 12.2 #9 versus Appendix 5 | Later (v1 rejects allocated advances, and that rejection is tested) |
-| 11 | **Free zone** (flag 1, beneficiary) | `Supply involving free trade zone.xml`, `ibr-007-ae` | Later |
-| 12 | **Deemed supply** (flag 2) | Predefined endpoint, no payment means or due date | Later |
+| 10 | **Advance payments / prepaid amount** | MoF-G 12.2 #9 versus Appendix 5 | Done (2026-12-29) |
+| 11 | **Free zone** (flag 1, beneficiary) | `Supply involving free trade zone.xml`, `ibr-007-ae` | Done (2026-12-29) |
+| 12 | **Deemed supply** (flag 2) | Predefined endpoint, no payment means or due date | Done (2026-12-29) |
 | 13 | **Margin scheme** (flag 3, category N, VAT 0 displayed) | `ibr-116-ae`, `ibr-105-ae`, `ibr-108-ae`. ERPNext has no margin-scheme VAT logic | Later |
-| 14 | **Summary invoice** (flag 4, invoicing period required) | `ibr-138-ae` | Later |
-| 15 | **Continuous supply** (flag 5, billing frequency) | `Continuous.supplies.xml` | Later |
-| 16 | **Disclosed agent billing** (flag 6, principal TRN) | `ibr-137-ae`, `ibr-176-ae`; credit-note example too | Later |
-| 17 | **E-commerce** (flag 7, delivery address required) | `ibr-142-ae` | Later |
-| 18 | **Combined scenarios** (several flags on one invoice) | MoF-G 10.4 closing note | Later |
+| 14 | **Summary invoice** (flag 4, invoicing period required) | `ibr-138-ae` | Done (2026-12-29) |
+| 15 | **Continuous supply** (flag 5, billing frequency) | `Continuous.supplies.xml` | Done (2026-12-29) |
+| 16 | **Disclosed agent billing** (flag 6, principal TRN) | `ibr-137-ae`, `ibr-176-ae`; credit-note example too | Done (2026-12-29) |
+| 17 | **E-commerce** (flag 7, delivery address required) | `ibr-142-ae` | Done (2026-12-29) |
+| 18 | **Combined scenarios** (several flags on one invoice) | MoF-G 10.4 closing note | Done (2026-12-29) |
 | 19 | **Item type with HS / SAC codes** | `ibr-184-189-ae` | v1 for G + HS only. S/B wait for the SAC scheme version (Q-11) |
 | 20 | **Buyer identified by passport or Emirates ID** | `Buyer-PAS-identifier.xml`, `ibr-010/011-ae` | Later |
 | 21 | **Self-billing** | Out of scope | Not planned |
@@ -391,9 +391,9 @@ Cross-cutting tests in v1:
 | Q-5 Line amounts | AED, converted with `SI.conversion_rate`, inside a single function (`to_aed()`) so it is easy to change. BTAE-10 includes VAT. Logged in `spec_conflicts.md`. |
 | Q-6 BTAE-20 | Plain number with 2 decimals (`913621.44`), per the definition. |
 | Q-7 Deemed supply | Endpoint `0235:9900000097`, per MoF-G. |
-| Q-8 Advances | v1: POS payments go into IBT-113. Invoices with allocated advances are blocked with a clear message. |
-| Q-9 Document discount | One allowance per VAT category and rate (section 6). Only "Apply additional discount on: Net Total" is supported in v1; "Grand Total" is blocked. |
-| Q-10 Non-VAT tax rows | v1 blocks them. |
+| Q-8 Advances | POS payments go into IBT-113. A customer advance has its own 380; the final invoice shows the balance as a line allowance (IBG-27) on the lines of the same VAT category, refers to the advance invoice (IBG-03) and leaves IBT-113 empty, per MoF-G Appendix 5. MoF-G 12.2 #9 still describes the older paid-amount method; the later, more detailed appendix is followed. A payment allocated without an advance invoice is blocked. |
+| Q-9 Document discount | One allowance per VAT category and rate (section 6), for discounts on Net Total and on Grand Total: ERPNext lowers the net amounts in both cases. Cash or non-trade discounts do not lower the VAT and are blocked. |
+| Q-10 Non-VAT tax rows | Each becomes a document-level charge (IBG-21). If a VAT row is calculated on it, it is split over the VAT categories of the items the way ERPNext spreads it; otherwise its row needs `uae_charge_vat_category` (Z or O). Reason codes: `FC` for freight, else `ABK`. |
 | Q-11 Item type | BTAE-13 is emitted only when its required code is present. v1 emits `G` + HS from `Item.customs_tariff_number`. S and B wait until the SAC scheme version (BTAE-17-2) is known. |
 | Q-12 Payment means | Default UNCL4461 code and company bank account per company in Settings. |
 | Q-13 Debit notes | Out of scope; blocked with a message. |
