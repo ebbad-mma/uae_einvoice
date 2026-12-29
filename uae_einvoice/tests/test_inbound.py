@@ -20,6 +20,7 @@ from uae_einvoice.einvoice.model import (
 	TaxSubtotal,
 	Totals,
 )
+from uae_einvoice.einvoice.parser import ParseError, parse
 from uae_einvoice.einvoice.serializer import to_xml
 from uae_einvoice.einvoice.validation import validate
 from uae_einvoice.tests import world as w
@@ -299,6 +300,44 @@ class TestInbound(TestCase):
 		self.assertEqual(order, ["stored", "acknowledged"])
 		log = frappe.get_doc(LOG, {"direction": "Inbound", "asp_reference": "IN-PULL-1"})
 		self.assertEqual(log.status, "Draft Created", log.review_notes)
+
+	def test_refused_draft_can_be_reprocessed(self):
+		xml = to_xml(document([line(w.SUPPLIER_PART_NO, "Goods", 1, 100)]))
+		queue_inbound("MOCK-IN-REFUSED", xml)
+		refusal = frappe.ValidationError("Set an <b>expense account</b>")
+		with (
+			patch.object(inbound.frappe.db, "commit"),
+			patch.object(inbound.frappe.db, "rollback"),
+			patch.object(inbound, "process_inbound", side_effect=refusal),
+		):
+			inbound.pull_inbound()
+		log = frappe.get_doc(LOG, {"asp_reference": "MOCK-IN-REFUSED"})
+		self.assertEqual(log.status, "Needs Review")
+		self.assertIn("Set an expense account", log.review_notes)
+		self.assertEqual(api.reprocess_inbound(log.name), "Draft Created")
+
+	def test_unreadable_numbers_do_not_crash(self):
+		xml = to_xml(document([line(w.SUPPLIER_PART_NO, "Goods", 1, 100)]))
+		for old, new in (
+			(b">1</cbc:InvoicedQuantity>", b">one</cbc:InvoicedQuantity>"),
+			(b">100.00<", b">NaN<"),
+		):
+			self.assertIn(old, xml)
+			parse(xml.replace(old, new))
+
+	def test_overlong_number_and_markup_are_stored_safely(self):
+		inv = document([line("NOPE", "<img src=x>Cable", 1, 100)], number="9" * 200)
+		log, _pi = self.receive(inv, reference="IN-OVERLONG", must_be_valid=False)
+		self.assertEqual(log.status, "Needs Review")
+		self.assertEqual(len(log.document_number), 140)
+		self.assertNotIn("<img", log.review_notes)
+
+	def test_doctype_is_refused(self):
+		xml = to_xml(document([line(w.SUPPLIER_PART_NO, "Goods", 1, 100)]))
+		start = xml.index(b"<Invoice")
+		self.assertRaises(
+			ParseError, parse, xml[:start] + b'<!DOCTYPE Invoice [<!ENTITY a "b">]>' + xml[start:]
+		)
 
 	def test_reprocess_needs_manager(self):
 		log, _ = self.receive(document([line("UNKNOWN-1", "Mystery part", 1, 10)]))

@@ -354,11 +354,11 @@
   "in_standard_filter": 1,
   "insert_after": "uae_einvoice_tab",
   "label": "E-Invoice Status",
-  "modified": "2026-10-14 12:00:00.000000",
+  "modified": "2026-12-29 22:00:00.000000",
   "module": "UAE E-Invoice",
   "name": "Sales Invoice-uae_einvoice_status",
   "no_copy": 1,
-  "options": "\nNot Applicable\nQueued\nValidated\nSubmitted\nAccepted\nRejected\nFailed",
+  "options": "\nNot Applicable\nQueued\nValidated\nSubmitted\nAccepted\nRejected\nFailed\nCancelled",
   "read_only": 1
  },
  {

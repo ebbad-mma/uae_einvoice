@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from datetime import date, time
 from decimal import Decimal
 
+MAX_PRICE_PLACES = 10  # unit prices; enough for a line of a million units
 CUSTOMIZATION_ID = "urn:peppol:pint:billing-1@ae-1"  # IBT-024
 PROFILE_ID = "urn:peppol:bis:billing"  # IBT-023
 ENDPOINT_SCHEME = "0235"  # IBT-034-1

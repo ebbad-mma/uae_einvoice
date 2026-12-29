@@ -62,7 +62,7 @@
    "in_list_view": 1,
    "in_standard_filter": 1,
    "label": "Status",
-   "options": "Queued\nValidated\nSubmitted\nAccepted\nRejected\nFailed\nReceived\nNeeds Review\nDraft Created\nOwn Copy",
+   "options": "Queued\nValidated\nSubmitted\nAccepted\nRejected\nFailed\nCancelled\nReceived\nNeeds Review\nDraft Created\nOwn Copy",
    "reqd": 1,
    "search_index": 1
   },
@@ -271,7 +271,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-29 20:00:00.000000",
+ "modified": "2026-12-29 22:00:00.000000",
  "modified_by": "Administrator",
  "module": "UAE E-Invoice",
  "name": "UAE E-Invoice Log",

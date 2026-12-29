@@ -17,6 +17,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Received e-invoices that this site sent itself get the status Own Copy instead of Needs Review.
 - Sandbox check on 2026-12-29: A-Cube accepted 13 invoices covering an advance and its final invoice, taxed and untaxed charges, a Grand Total discount and the transaction types above.
 
+### Fixed
+- An invoice that was issued as an e-invoice could be cancelled, and one cancelled while queued was still sent. Issued invoices now need a credit note; the others get the status Cancelled and are not sent.
+- An amended invoice kept the UUID, log and status of the invoice it replaced.
+- After changing from Sandbox to Production, waiting sandbox invoices would have been sent for real, and invoices accepted by the sandbox could not be issued.
+- Opening invoices were sent as new e-invoices.
+- Invoices whose prices include VAT often failed `ibr-147-ae`, because ERPNext rounds the price without VAT. The same rule failed when quantity x price ended on half a cent.
+- A discount on the total failed validation when the invoice had reverse-charge items.
+- Lines so cheap that their VAT rounds to zero were reported as charged 0%.
+- Descriptions showed `&amp;` for "&", and pasted control characters stopped an invoice.
+- Received e-invoices: one that ERPNext refused as a draft stayed at Received and could not be reprocessed; unreadable numbers and over-long values stopped the import; documents with a DOCTYPE are refused.
+- A duplicate background job for an invoice that is being sent ended with a database error.
+
 ### Changed
 - Exports follow the MoF guidelines V2.1: a customer outside the UAE is no longer enough. The delivery must not be in the UAE and a line must be zero rated, or the user ticks **Export** or the new **Not an Export**. The reason is shown with the invoice type.
 - Companies without a TRN: no VAT account is needed, commercial invoices with their TIN are tested, and lines that charge VAT or an override to a tax invoice are blocked with a clear message.

@@ -70,9 +70,13 @@ doc_events = {
 	"UOM": {"before_insert": "uae_einvoice.install.set_default_uom_code"},
 	# jobs.on_submit only queues a background job; it never blocks or fails the submission.
 	"Sales Invoice": {
+		"before_insert": "uae_einvoice.einvoice.jobs.reset_amended",
 		"validate": "uae_einvoice.einvoice.advances.validate_sales_invoice",
 		"before_submit": "uae_einvoice.einvoice.advances.lock_advances",
-		"before_cancel": "uae_einvoice.einvoice.advances.lock_advances",
+		"before_cancel": [
+			"uae_einvoice.einvoice.jobs.before_cancel",
+			"uae_einvoice.einvoice.advances.lock_advances",
+		],
 		"on_submit": [
 			"uae_einvoice.einvoice.advances.check_balances",
 			"uae_einvoice.einvoice.jobs.on_submit",

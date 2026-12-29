@@ -21,7 +21,7 @@ import json
 
 import frappe
 from frappe import _
-from frappe.utils import flt, nowdate
+from frappe.utils import flt, nowdate, strip_html_tags
 from frappe.utils.synchronization import LockTimeoutError, filelock
 
 from uae_einvoice.asp.base import ASPError
@@ -78,9 +78,23 @@ def _pull_inbound():
 		try:
 			process_inbound(log_name)
 			frappe.db.commit()  # nosemgrep
-		except Exception:
+		except Exception as e:
 			frappe.db.rollback()
-			frappe.log_error(title=f"UAE e-invoice: could not process inbound log {log_name}")
+			needs_review(log_name, e)
+			frappe.db.commit()  # nosemgrep
+
+
+def needs_review(log_name: str, exception: Exception):
+	"""ERPNext refused the draft (a closed period, a missing account) or something unexpected
+	happened. Say so on the log: left at Received, it could not even be reprocessed."""
+	error = frappe.log_error(title=f"UAE e-invoice: could not process inbound log {log_name}")
+	reason = strip_html_tags(str(exception)).strip() or type(exception).__name__
+	frappe.get_doc(LOG, log_name).set_status(
+		"Needs Review",
+		review_notes=_("The draft could not be created: {0}. Details: Error Log {1}").format(
+			reason, error.name if error else "-"
+		),
+	)
 
 
 def receive(reference: str, xml: bytes, settings=None) -> str:
@@ -134,10 +148,10 @@ def process_inbound(log_name: str):
 	report = validate(xml)
 	log.db_set(
 		{
-			"document_type_code": inv.type_code,
-			"document_number": inv.number,
-			"uuid": inv.uuid,
-			"counterparty_endpoint": f"{inv.seller.endpoint_scheme}:{inv.seller.endpoint_id}",
+			"document_type_code": short(inv.type_code),
+			"document_number": short(inv.number),
+			"uuid": short(inv.uuid),
+			"counterparty_endpoint": short(f"{inv.seller.endpoint_scheme}:{inv.seller.endpoint_id}"),
 			"validation_passed": int(report.passed),
 			"validation_report": json.dumps(report.as_dict(), indent=1),
 		}
@@ -153,7 +167,8 @@ def process_inbound(log_name: str):
 	pi = matcher.build_purchase_invoice()
 	if matcher.company:
 		log.db_set("company", matcher.company)
-	notes = "\n".join(f"- {n}" for n in matcher.notes)
+	# The notes quote the received document, which anybody can fill with markup.
+	notes = "\n".join(f"- {strip_html_tags(n)}" for n in matcher.notes)
 
 	if pi is None and not matcher.company and _sent_by_this_site(inv.uuid):
 		# One ASP login can own several companies, so what one sends to another comes back.
@@ -172,6 +187,11 @@ def process_inbound(log_name: str):
 		)
 	log.db_set({"reference_doctype": "Purchase Invoice", "reference_name": pi.name})
 	log.set_status("Needs Review" if notes else "Draft Created", review_notes=notes or None)
+
+
+def short(value: str) -> str:
+	"""Received text for a Data field of the log, which holds 140 characters."""
+	return strip_html_tags(value or "")[:140]
 
 
 def _sent_by_this_site(document_uuid: str | None) -> bool:

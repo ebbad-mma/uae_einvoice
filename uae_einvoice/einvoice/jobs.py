@@ -4,6 +4,7 @@ Status flow on the UAE E-Invoice Log:
 
 - Queued, then Validated, then Submitted, then Accepted or Rejected.
 - Failed: a data error, a permanent ASP error, or retries exhausted.
+- Cancelled: the Sales Invoice was cancelled before it was issued.
 
 Invoice submission never waits on, or fails because of, any of this: on_submit only
 writes the log and enqueues a job that runs after the commit.
@@ -32,6 +33,14 @@ LOG = "UAE E-Invoice Log"
 # re-enqueued (the worker may have restarted and lost it).
 STALE_QUEUED_AFTER = timedelta(minutes=15)
 POLL_BATCH = 200
+# Set by the app on the Sales Invoice; they describe one document and never its amendment.
+OUTCOME_FIELDS = (
+	"uae_einvoice_status",
+	"uae_einvoice_log",
+	"uae_einvoice_uuid",
+	"uae_invoice_type_code",
+	"uae_invoice_type_reason",
+)
 
 
 # Queueing ---------------------------------------------------------------------------
@@ -49,6 +58,8 @@ def is_applicable(doc, settings=None) -> bool:
 	settings = settings or frappe.get_cached_doc(SETTINGS)
 	if not settings.enabled or not settings.get_company_row(doc.company):
 		return False
+	if doc.get("is_opening") == "Yes":
+		return False  # a balance brought forward, invoiced in the previous system
 	return not frappe.get_cached_value("Customer", doc.customer, "uae_einvoice_not_applicable")
 
 
@@ -62,7 +73,7 @@ def queue_invoice(doc) -> str | None:
 		return None
 
 	# Q-2: generated once, when first queued, and reused on every retry and resend.
-	if not doc.get("uae_einvoice_uuid"):
+	if not doc.get("uae_einvoice_uuid") or _uuid_taken(doc):
 		doc.db_set("uae_einvoice_uuid", str(uuid.uuid4()), update_modified=False)
 
 	log_name = frappe.db.get_value(
@@ -89,6 +100,49 @@ def queue_invoice(doc) -> str | None:
 	return log.name
 
 
+def _uuid_taken(doc) -> bool:
+	"""Whether the UUID belongs to another document, for example the one this one amends."""
+	return bool(
+		frappe.db.exists(
+			LOG, {"direction": "Outbound", "uuid": doc.uae_einvoice_uuid, "reference_name": ["!=", doc.name]}
+		)
+	)
+
+
+def reset_amended(doc, method=None):
+	"""Sales Invoice before_insert. Amending copies every field, also the no_copy ones, but the
+	amended invoice is a new document: it needs its own UUID, log and status."""
+	if doc.get("amended_from"):
+		for field in OUTCOME_FIELDS:
+			doc.set(field, None)
+
+
+def before_cancel(doc, method=None):
+	"""Sales Invoice before_cancel. An issued e-invoice is with the buyer and the FTA, so only
+	a credit note can reverse it. One that was not issued yet must not go out any more."""
+	# Same order as _process_log, so a running job finishes first and cannot deadlock with this.
+	frappe.db.get_value(doc.doctype, doc.name, "name", for_update=True)
+	log = frappe.db.get_value(
+		LOG,
+		{"direction": "Outbound", "reference_doctype": doc.doctype, "reference_name": doc.name},
+		["name", "status", "environment"],
+		as_dict=True,
+		for_update=True,
+	)
+	if not log:
+		return
+	if log.status in ("Submitted", "Accepted") and log.environment == "Production":
+		frappe.throw(
+			_(
+				"This invoice was already issued as a UAE e-invoice, so it cannot be cancelled. "
+				"Create a credit note (Create > Return / Credit Note) instead."
+			),
+			title=_("E-invoice already issued"),
+		)
+	frappe.get_doc(LOG, log.name).set_status("Cancelled", next_retry_at=None)
+	doc.uae_einvoice_status = "Cancelled"  # cancelling saves the whole document after this
+
+
 def enqueue(log_name: str):
 	frappe.enqueue(
 		"uae_einvoice.einvoice.jobs.process_log",
@@ -109,6 +163,10 @@ def process_log(log_name: str):
 	frappe.db.savepoint(savepoint)
 	try:
 		_process_log(log_name)
+	except (frappe.QueryDeadlockError, frappe.QueryTimeoutError):
+		# Another job or user is working on this invoice, and the database has already undone
+		# this transaction. If the log is still Queued, the stale-job sweep picks it up.
+		frappe.db.rollback()
 	except Exception:
 		# A bug, not a data or ASP problem. Undo this job's partial writes only, then fail
 		# the log so the stale-job sweep does not retry it forever. Traceback: Error Log.
@@ -120,12 +178,25 @@ def process_log(log_name: str):
 
 
 def _process_log(log_name: str):
-	# Row lock: a duplicate job for the same log waits here, then sees the new status.
+	# Row locks: a duplicate job for the same log waits here, then sees the new status. The
+	# invoice comes first, as in before_cancel.
+	reference = frappe.db.get_value(LOG, log_name, ["reference_doctype", "reference_name"])
+	frappe.db.get_value(*reference, "name", for_update=True)
 	status = frappe.db.get_value(LOG, log_name, "status", for_update=True)
 	if status != "Queued":
 		return
 	log = frappe.get_doc(LOG, log_name)
 	settings = frappe.get_cached_doc(SETTINGS)
+	if log.environment != settings.environment:
+		# Never let a test document out for real because it was still waiting for a retry.
+		log.set_status(
+			"Failed",
+			_("This e-invoice was queued for {0}, but Settings now say {1}. Use Resend to send it.").format(
+				log.environment, settings.environment
+			),
+			next_retry_at=None,
+		)
+		return
 	si = frappe.get_doc(log.reference_doctype, log.reference_name)
 
 	try:
@@ -270,7 +341,13 @@ def poll_statuses():
 		return
 	names = frappe.get_all(
 		LOG,
-		filters={"direction": "Outbound", "status": "Submitted"},
+		# What another environment or provider holds, this one cannot tell anything about.
+		filters={
+			"direction": "Outbound",
+			"status": "Submitted",
+			"environment": settings.environment,
+			"asp_adapter": settings.asp_adapter,
+		},
 		pluck="name",
 		order_by="submitted_at asc",
 		limit=POLL_BATCH,

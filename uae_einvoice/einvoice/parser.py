@@ -49,9 +49,10 @@ def _text(node, path: str) -> str | None:
 def _dec(node, path: str) -> Decimal | None:
 	value = _text(node, path)
 	try:
-		return Decimal(value) if value is not None else None
+		number = Decimal(value) if value is not None else None
 	except InvalidOperation:
 		return None
+	return number if number is None or number.is_finite() else None
 
 
 def _date(node, path: str) -> date | None:
@@ -115,7 +116,8 @@ def _category(node) -> TaxCategory:
 
 
 def _line(node, is_credit_note: bool) -> Line:
-	qty_node = node.find("cbc:CreditedQuantity" if is_credit_note else "cbc:InvoicedQuantity", NS)
+	qty_tag = "cbc:CreditedQuantity" if is_credit_note else "cbc:InvoicedQuantity"
+	qty_node = node.find(qty_tag, NS)
 	item = node.find("cac:Item", NS)
 	price = node.find("cac:Price", NS)
 	net_price = _dec(price, "cbc:PriceAmount") or Decimal(0)
@@ -123,7 +125,7 @@ def _line(node, is_credit_note: bool) -> Line:
 	gtin_node = item.find("cac:StandardItemIdentification/cbc:ID", NS) if item is not None else None
 	return Line(
 		id=_text(node, "cbc:ID") or "",
-		quantity=Decimal(qty_node.text.strip()) if qty_node is not None and qty_node.text else Decimal(0),
+		quantity=_dec(node, qty_tag) or Decimal(0),
 		unit_code=qty_node.get("unitCode", "") if qty_node is not None else "",
 		net_amount=_dec(node, "cbc:LineExtensionAmount") or Decimal(0),
 		name=_text(item, "cbc:Name") or "",
@@ -150,9 +152,11 @@ def _line(node, is_credit_note: bool) -> Line:
 
 def parse(xml: bytes) -> EInvoice:
 	try:
-		root = etree.fromstring(xml)
-	except etree.XMLSyntaxError as e:
+		root = etree.fromstring(xml, etree.XMLParser(resolve_entities=False, no_network=True))
+	except (etree.XMLSyntaxError, ValueError) as e:
 		raise ParseError(f"Not well-formed XML: {e}") from e
+	if root.getroottree().docinfo.doctype:
+		raise ParseError("The document has a DOCTYPE, which UBL does not allow")
 	kind = etree.QName(root).localname
 	if kind not in ("Invoice", "CreditNote"):
 		raise ParseError(f"Not a UBL Invoice or CreditNote: <{kind}>")
@@ -165,7 +169,7 @@ def parse(xml: bytes) -> EInvoice:
 		if amount is None:
 			continue
 		if amount.get("currencyID") == currency:
-			tax_amount = Decimal(amount.text.strip())
+			tax_amount = _dec(total, "cbc:TaxAmount") or Decimal(0)
 			for sub in total.findall("cac:TaxSubtotal", NS):
 				subtotals.append(
 					TaxSubtotal(
@@ -175,7 +179,7 @@ def parse(xml: bytes) -> EInvoice:
 					)
 				)
 		else:
-			tax_amount_aed = Decimal(amount.text.strip())
+			tax_amount_aed = _dec(total, "cbc:TaxAmount")
 
 	totals_node = root.find("cac:LegalMonetaryTotal", NS)
 	totals = Totals(

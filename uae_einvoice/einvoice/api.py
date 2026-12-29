@@ -29,6 +29,17 @@ def has_app_permission() -> bool:
 	)
 
 
+def can_resend(log) -> bool:
+	"""Also after going live: what was sent to the sandbox was never issued."""
+	if log.status in RESENDABLE:
+		return True
+	return (
+		log.status in ("Submitted", "Accepted")
+		and log.environment == "Sandbox"
+		and frappe.db.get_single_value(jobs.SETTINGS, "environment") == "Production"
+	)
+
+
 def _invoice(sales_invoice: str, ptype: str = "read"):
 	doc = frappe.get_doc("Sales Invoice", sales_invoice)
 	doc.check_permission(ptype)
@@ -55,6 +66,7 @@ def get_status(sales_invoice: str) -> dict:
 			si.uae_einvoice_log,
 			[
 				"status",
+				"environment",
 				"error_message",
 				"asp_status_message",
 				"asp_reference",
@@ -67,7 +79,7 @@ def get_status(sales_invoice: str) -> dict:
 		)
 		info.update(log=si.uae_einvoice_log, **log)
 		info["has_xml"] = bool(log.xml_file)
-		info["can_resend"] = is_manager and log.status in RESENDABLE
+		info["can_resend"] = is_manager and si.docstatus == 1 and can_resend(log)
 	elif si.docstatus == 1 and si.get("uae_einvoice_status") != "Not Applicable":
 		# Submitted before e-invoicing was enabled, or queueing failed.
 		info["can_send"] = is_manager and jobs.is_applicable(si)
@@ -84,13 +96,21 @@ def resend(sales_invoice: str) -> str:
 		frappe.throw(_("Only submitted invoices can be sent."))
 	if si.uae_einvoice_log:
 		log = frappe.get_doc(LOG, si.uae_einvoice_log)
-		if log.status not in RESENDABLE:
+		if not can_resend(log):
 			frappe.throw(
 				_("This e-invoice is {0}; only failed or rejected e-invoices can be resent.").format(
 					_(log.status)
 				)
 			)
-		log.set_status("Queued", retry_count=0, next_retry_at=None, error_message=None)
+		settings = frappe.get_cached_doc(jobs.SETTINGS)
+		log.set_status(
+			"Queued",
+			retry_count=0,
+			next_retry_at=None,
+			error_message=None,
+			environment=settings.environment,
+			asp_adapter=settings.asp_adapter,
+		)
 		log.add_comment("Info", _("Resent by {0}").format(frappe.session.user))
 		jobs.enqueue(log.name)
 		return log.name

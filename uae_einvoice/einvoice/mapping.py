@@ -7,9 +7,11 @@ to the database.
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
+from html import unescape
 
 import frappe
 from frappe import _
@@ -19,6 +21,7 @@ from uae_einvoice import codelists
 from uae_einvoice.compat import item_wise_tax
 from uae_einvoice.einvoice.advances import has_deductions
 from uae_einvoice.einvoice.model import (
+	MAX_PRICE_PLACES,
 	Address,
 	AllowanceCharge,
 	Contact,
@@ -39,6 +42,7 @@ UAE = "United Arab Emirates"
 UAE_STANDARD_RATE = Decimal(5)  # ibr-190-ae; also the Percent of AE lines (see field_mapping.md)
 SUBTOTAL_TOLERANCE = Decimal("0.02")  # aligned-ibrp-s-09
 CENT = Decimal("0.01")
+HALF_CENT = Decimal("0.005")
 
 # Predefined buyer endpoints under scheme 0235 (MoF guidelines 10.2.2 and 10.4).
 ENDPOINT_NOT_ONBOARDED = "9900000098"
@@ -77,6 +81,30 @@ def money(value) -> Decimal:
 	"""Round to 2 decimals with frappe's flt, so the site's Rounding Method (System
 	Settings) applies, exactly as ERPNext rounds its own totals."""
 	return Decimal(cstr(flt(value or 0, 2)))
+
+
+def plain_text(html: str | None) -> str:
+	"""Text of a rich-text field: one line per paragraph, "&amp;" as "&"."""
+	text = re.sub(r"(?i)<br\s*/?>|</(p|div|li|tr|h[1-6])>", "\n", html or "")
+	lines = (" ".join(line.split()) for line in unescape(strip_html_tags(text)).splitlines())
+	return "\n".join(line for line in lines if line)
+
+
+def price_for_amount(price: Decimal, quantity: Decimal, amount: Decimal) -> Decimal:
+	"""The unit price that gives the line amount again, as ibr-147-ae calculates it.
+
+	ERPNext's own price usually does. It does not when the prices include VAT (ERPNext rounds
+	the price without VAT to 2 decimals) or when quantity x price ends on exactly half a cent
+	(the site may round that half down, and the rule calculates in floating point)."""
+	difference = quantity * price - amount
+	if not quantity or abs(difference) < HALF_CENT - Decimal("0.0000001"):
+		return price
+	if abs(difference) <= HALF_CENT:
+		exact = price - Decimal("0.0001").copy_sign(difference) / quantity
+	else:
+		exact = amount / quantity
+	places = 6 if quantity < 1000 else MAX_PRICE_PLACES
+	return exact.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
 
 
 def dec(value) -> Decimal:
@@ -297,6 +325,10 @@ class Mapper:
 					dec(row.amount) - dec(row.net_amount)
 				) * s
 
+			exact_price = price_for_amount(net_price, dec(row.qty) * s, money(net_amount))
+			gross, net_price = max(gross, exact_price), exact_price
+			if inclusive:
+				gross = net_price
 			vat_doc = line_vat[row.name][0] * s
 			vat_aed = None if category.code == "E" else to_aed(vat_doc, si.conversion_rate)
 			lines.append(
@@ -306,7 +338,7 @@ class Mapper:
 					unit_code=self.unit_code(row),
 					net_amount=money(net_amount),
 					name=row.item_name,
-					description=strip_html_tags(row.description or "").strip() or row.item_name,
+					description=plain_text(row.description) or row.item_name,
 					category=category,
 					net_price=net_price,
 					gross_price=gross,
@@ -363,7 +395,7 @@ class Mapper:
 			total = money(dec(tax.tax_amount_after_discount_amount) * self.sign)
 			if tax.account_head in self.vat_accounts or total <= 0:
 				continue
-			reason = strip_html_tags(tax.description or "").strip() or tax.account_head
+			reason = plain_text(tax.description) or tax.account_head
 			if tax.name not in covered:
 				code = tax.get("uae_charge_vat_category")
 				if not code:
@@ -496,7 +528,8 @@ class Mapper:
 					)
 				)
 		elif code == "S" and dec(row.net_amount):
-			rate = sum((dec(lt.rate) for lt in charged), Decimal(0))
+			# Rates, not amounts: on a very cheap line 5% rounds to nothing.
+			rate = sum((dec(lt.rate) for lt in self.line_taxes.get(row.name, [])), Decimal(0))
 			if rate != UAE_STANDARD_RATE:
 				self.error(
 					_("Row {0} ({1}) is standard rated but is charged {2}% VAT instead of 5%.").format(
@@ -760,7 +793,16 @@ class Mapper:
 		tax_exclusive = line_extension - allowance_total + charge_total
 		tax_inclusive = tax_exclusive + tax_amount
 
-		if abs(tax_inclusive - money(dec(si.grand_total) * s)) > CENT:
+		own_total = money(dec(si.net_total) + dec(si.total_taxes_and_charges)) * s
+		if abs(own_total - money(dec(si.grand_total) * s)) > CENT:  # docs/upstream_issues.md 2
+			self.error(
+				_(
+					"ERPNext's own total does not add up: net total plus taxes is {0}, but the Grand Total is {1}. "
+					"This happens when a discount on the Grand Total is combined with a fixed charge. "
+					"Set Apply Additional Discount On to Net Total."
+				).format(own_total, money(dec(si.grand_total) * s))
+			)
+		elif not self.errors and abs(tax_inclusive - money(dec(si.grand_total) * s)) > CENT:
 			self.error(
 				_("Total with VAT ({0}) does not match the invoice Grand Total ({1}).").format(
 					tax_inclusive, money(dec(si.grand_total) * s)
@@ -786,7 +828,7 @@ class Mapper:
 
 	def header(self, inv: EInvoice):
 		si = self.si
-		notes = [n for n in (strip_html_tags(si.remarks or "").strip(),) if n and n not in DEFAULT_REMARKS]
+		notes = [n for n in (plain_text(si.remarks),) if n and n not in DEFAULT_REMARKS]
 		rcm_types = sorted(
 			{line.rcm_goods_type for line in inv.lines if line.category.code == "AE" and line.rcm_goods_type}
 		)

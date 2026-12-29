@@ -92,3 +92,25 @@ REPRO-ZERO {"VAT 5% - UTT": 5, "VAT Zero - UTT": 0.0}
   - Or warn when a line's item tax template does not cover a tax row that taxes it.
 - Under the UAE e-invoicing mandate this matters more than before. The invoice is sent to the FTA with the VAT as computed, so an incorrect charge on a zero-rated supply is reported.
 - Workaround used in our app: one VAT account, with Item Tax Templates that set 5% or 0% on that account. Our app also blocks e-invoicing a document whose zero-rated, exempt, out-of-scope or reverse-charge line carries VAT, naming the item and tax row.
+
+---
+
+## 2. Grand Total does not equal net total plus taxes
+
+### Versions
+
+Seen on ERPNext v15 and v16 while testing with random invoices.
+
+### Summary
+
+A Sales Invoice with a percentage discount on **Grand Total** and an **Actual** charge can end with a Grand Total that differs from net total plus taxes by several cents. Example on v16: net total 10,428.19, freight 16.66, VAT 0.23, which is 10,445.08, but the Grand Total is 10,445.14.
+
+### Steps to reproduce
+
+1. Five items: 3 x 0.102 (reverse charge, 0%), 1.333 x 8,454.441 (exempt), 0.5 x 0.56, 7 x 0.239 and 10 x 0.31 (5%).
+2. Taxes: Actual 16.66 on an income account, then 5% VAT On Previous Row Total.
+3. Apply Additional Discount On Grand Total, 7.5%. Save.
+
+### Effect here
+
+An e-invoice must add up, so `mapping.py` refuses such an invoice and suggests a discount on Net Total.

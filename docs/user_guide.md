@@ -311,6 +311,7 @@ The app checks every e-invoice before sending and lists every problem at once. T
 | Customer X: Legal Registration Type and Number are required on commercial invoices | Fill them in on the customer |
 | Customer address: select the Emirate | Edit the address |
 | Tax row N: no VAT is charged on this charge | Calculate VAT on it, or choose its VAT category (section 13). If the row is VAT, add its account to VAT Accounts |
+| ERPNext's own total does not add up | Set Apply Additional Discount On to Net Total. It happens when a discount on the Grand Total is combined with a fixed charge |
 | A payment cannot be allocated as an advance here | Make an advance invoice and deduct it (section 12) |
 | Advance invoice X has N left to deduct | It was already used; lower the amount |
 | A Billing Frequency needs the invoicing period | Fill in From Date and To Date |
@@ -318,7 +319,17 @@ The app checks every e-invoice before sending and lists every problem at once. T
 | ASPAuthError | Check the credentials in Settings, then Resend |
 | Gave up after N attempts | The ASP was unreachable for too long. Check your connection or the ASP's status, then Resend |
 
-After fixing data on a submitted invoice's master records (customer, item, UOM), use **Resend**. If the invoice itself is wrong, cancel it, amend it and submit the corrected invoice.
+After fixing data on a submitted invoice's master records (customer, item, UOM), use **Resend**. If the invoice itself is wrong:
+
+- **Failed or Rejected:** cancel it, amend it and submit the corrected invoice. The amended invoice is sent as a new e-invoice.
+- **Submitted or Accepted:** it is already with your customer and the tax authority, so the app does not let you cancel it. Create a credit note instead.
+- **Still Queued:** you can cancel it, and it will not be sent.
+
+### Moving from the sandbox to production
+
+After you change Environment to Production, nothing you sent to the sandbox counts as issued. Invoices still waiting from the sandbox are not sent on their own; they show as Failed. Open each real invoice that has to be issued and click **Resend**. Invoices sent only to the sandbox can still be cancelled.
+
+Opening invoices (**Is Opening Entry** = Yes) are never sent, because the previous system already issued them.
 
 ---
 

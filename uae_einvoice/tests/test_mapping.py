@@ -17,6 +17,7 @@ from uae_einvoice.einvoice.mapping import (
 	MappingError,
 	NotApplicable,
 	build,
+	price_for_amount,
 )
 from uae_einvoice.einvoice.serializer import to_xml
 from uae_einvoice.einvoice.validation import validate
@@ -679,3 +680,30 @@ class TestLaterScenarios(unittest.TestCase):
 
 	@unittest.skip("Not planned: #21 self-billing is out of scope")
 	def test_self_billing(self): ...
+
+
+class TestRoundingOfPrices(MappingTestCase):
+	"""ibr-147-ae recalculates every line as quantity x price."""
+
+	def test_prices_including_vat(self):
+		si = w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_SERVICE, 3, 22.09)], submit=False)
+		si.taxes[0].included_in_print_rate = 1
+		si.save()
+		si.submit()
+		self.assert_valid(build(si))
+
+	def test_half_a_cent(self):
+		for price, amount in (("22.09", "11.04"), ("22.09", "11.05"), ("0.01", "0.00"), ("0.01", "0.01")):
+			with self.subTest(price=price, amount=amount):
+				exact = price_for_amount(D(price), D("0.5"), D(amount))
+				self.assertLess(abs(exact * D("0.5") - D(amount)), D("0.005"))
+				self.assertAlmostEqual(exact, D(price), places=3)
+
+	def test_total_discount_with_reverse_charge(self):
+		si = w.make_invoice(
+			w.CUSTOMER_ONBOARDED,
+			[(w.ITEM_RCM, 2, 500), (w.ITEM_SERVICE, 1, 100)],
+			apply_discount_on="Grand Total",
+			discount_amount=10,
+		)
+		self.assert_valid(build(si))

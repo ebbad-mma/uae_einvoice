@@ -9,6 +9,7 @@ uae_einvoice.STATUS_COLOR = {
 	Accepted: "green",
 	Rejected: "red",
 	Failed: "red",
+	Cancelled: "gray",
 	"Not Applicable": "gray",
 };
 

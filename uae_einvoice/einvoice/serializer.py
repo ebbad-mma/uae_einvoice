@@ -9,6 +9,7 @@ Pure Python (lxml), no frappe import.
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 from datetime import date, time
 from decimal import ROUND_HALF_UP, Decimal
@@ -17,6 +18,7 @@ from lxml import etree
 
 from uae_einvoice.einvoice.model import (
 	CUSTOMIZATION_ID,
+	MAX_PRICE_PLACES,
 	PROFILE_ID,
 	VAT,
 	Address,
@@ -35,6 +37,8 @@ NS_CBC = "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"
 UAE_UTC_OFFSET = "+04:00"
 GTIN_SCHEME = "0160"
 TWO_PLACES = Decimal("0.01")
+# Characters XML 1.0 cannot contain. They get into ERPNext by pasting from PDFs and Excel.
+NOT_XML = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
 
 
 # Formatting -----------------------------------------------------------------------
@@ -65,10 +69,11 @@ def fmt_time(value: time) -> str:
 def cbc(parent, tag: str, text, /, **attrs):
 	"""Add a cbc element, or nothing when text is None/empty. Positional-only parameters,
 	so XML attributes such as name= can be passed as keywords."""
-	if text is None or text == "":
+	text = "" if text is None else NOT_XML.sub("", str(text))
+	if not text:
 		return None
 	el = etree.SubElement(parent, f"{{{NS_CBC}}}{tag}", {k: v for k, v in attrs.items() if v})
-	el.text = str(text)
+	el.text = text
 	return el
 
 
@@ -151,6 +156,8 @@ def add_allowance_charge(parent, ac: AllowanceCharge, currency: str):
 	category = ac.category
 	if category.code == "E" and category.percent is None:
 		category = replace(category, percent=Decimal(0))  # aligned-ibrp-e-06 and e-07
+	elif category.code == "AE":
+		category = replace(category, percent=Decimal(0))  # aligned-ibrp-ae-06 and ae-07; lines say 5
 	add_tax_category(el, "TaxCategory", category)
 
 
@@ -192,12 +199,12 @@ def add_line(parent, line: Line, inv: EInvoice):
 		cbc(cac(cac(item, "ItemInstance"), "LotIdentification"), "LotNumberID", line.batch_number)
 
 	price = cac(el, "Price")
-	cbc(price, "PriceAmount", fmt_decimal(line.net_price), currencyID=inv.currency)
+	cbc(price, "PriceAmount", fmt_decimal(line.net_price, MAX_PRICE_PLACES), currencyID=inv.currency)
 	cbc(price, "BaseQuantity", fmt_decimal(line.base_quantity), unitCode=line.unit_code)
 	price_ac = cac(price, "AllowanceCharge")
 	cbc(price_ac, "ChargeIndicator", "false")
-	cbc(price_ac, "Amount", fmt_decimal(line.price_discount), currencyID=inv.currency)
-	cbc(price_ac, "BaseAmount", fmt_decimal(line.gross_price), currencyID=inv.currency)
+	cbc(price_ac, "Amount", fmt_decimal(line.price_discount, MAX_PRICE_PLACES), currencyID=inv.currency)
+	cbc(price_ac, "BaseAmount", fmt_decimal(line.gross_price, MAX_PRICE_PLACES), currencyID=inv.currency)
 
 	ext = cac(el, "ItemPriceExtension")
 	amount(ext, "Amount", line.amount_aed, "AED")
