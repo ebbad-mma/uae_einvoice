@@ -11,6 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Transaction types free zone, deemed supply, summary invoice, continuous supply, disclosed agent billing and e-commerce, alone or combined.
 - **UAE E-Invoice Readiness** report: missing setup and master data, and a trial run of recent invoices without sending.
 - Received e-invoices that this site sent itself get the status Own Copy instead of Needs Review.
+- Sandbox check on 2026-12-29: A-Cube accepted 13 invoices covering an advance and its final invoice, taxed and untaxed charges, a Grand Total discount and the transaction types above.
 
 ### Changed
 - Exports follow the MoF guidelines V2.1: a customer outside the UAE is no longer enough. The delivery must not be in the UAE and a line must be zero rated, or the user ticks **Export** or the new **Not an Export**. The reason is shown with the invoice type.
@@ -25,7 +26,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - PINT AE generation: intermediate model (`einvoice/model.py`), UBL 2.1 serializer with the separate Invoice and CreditNote element orders (`einvoice/serializer.py`), and ERPNext mapping (`einvoice/mapping.py`) that collects every problem into one error.
 - Validation: UBL 2.1 XSD (lxml) and both PINT AE 1.0.4 Schematrons (Saxon, XSLT 2.0). 29 of the 30 official examples pass; the 30th fails the XSD (spec_conflicts.md 10).
 - Type decision 380/480/381/81 with reason and validated override; AED line amounts through one `to_aed()` function.
-- Blocks with clear messages: reverse charge without GTIN, UOM without code, VAT rounding over 0.02, non-VAT tax rows, advances, Grand Total discounts, debit notes, write-offs.
+- Blocks with clear messages: reverse charge without GTIN, UOM without code, VAT rounding over 0.02, debit notes, write-offs.
 - Tests: serializer golden tests against official examples; end-to-end mapping tests on real invoices for every v1 scenario; later scenarios as skipped tests. Test sites are bootstrapped through the setup wizard as a UAE company.
 
 - Golden files for 11 ERPNext-built scenarios, normalised (names, dates, UUIDs) and shared by v15 and v16.

@@ -2,6 +2,8 @@
 # Start what the test suite needs for both development benches: the Redis cache and
 # queue servers of uae-v15 and uae-v16. MariaDB runs as a system service.
 # Safe to run repeatedly: servers that already answer are left alone.
+# Run it with --stop before `bench start`: the bench starts its own Redis on the same
+# ports and shuts down completely when they are taken. --stop drops queued jobs.
 #
 #   scripts/start-test-env.sh            start
 #   scripts/start-test-env.sh --stop     stop
