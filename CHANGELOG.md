@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
-- A-Cube adapter (`asp/acube.py`): login with a cached, encrypted token, sending of invoices and credit notes, status including FTA reporting, rejection reasons, and received documents. It looks for an earlier copy before sending, so a lost answer does not lead to a duplicate. Tested against a fake server only, not yet against the A-Cube sandbox.
+- A-Cube adapter (`asp/acube.py`): login with a cached, encrypted token, sending of invoices and credit notes, status including FTA reporting, rejection reasons, and received documents. It looks for an earlier copy before sending, so a lost answer does not lead to a duplicate. Tested against the A-Cube sandbox on 2026-12-29: invoice, credit note, repeated send, validation errors and receiving. Not yet tested there: a rejection by the recipient, and webhooks.
 - A-Cube webhook (`asp/acube_webhook.py`) and the **Webhook Token** setting. Events only trigger a lookup; their content is never trusted.
 - PINT AE generation: intermediate model (`einvoice/model.py`), UBL 2.1 serializer with the separate Invoice and CreditNote element orders (`einvoice/serializer.py`), and ERPNext mapping (`einvoice/mapping.py`) that collects every problem into one error.
 - Validation: UBL 2.1 XSD (lxml) and both PINT AE 1.0.4 Schematrons (Saxon, XSLT 2.0). 29 of the 30 official examples pass; the 30th fails the XSD (spec_conflicts.md 10).
