@@ -47,7 +47,7 @@ Adapters subclass `uae_einvoice.asp.base.BaseASPAdapter` and are registered thro
 uae_einvoice_asp_adapters = {"My ASP": "my_app.asp.MyASPAdapter"}
 ```
 
-`MockASPAdapter` simulates acceptance, rejection, pending, timeouts and authentication errors, so the whole flow can be tested without an ASP.
+`ACubeASPAdapter` connects to [A-Cube](https://docs.acubeapi.com/documentation/gov-ae/) (setup: `docs/user_guide.md`, section 6.1). `MockASPAdapter` simulates acceptance, rejection, pending, timeouts and authentication errors, so the whole flow can be tested without an ASP.
 
 ## Licence
 

@@ -9,13 +9,25 @@ from __future__ import annotations
 
 import enum
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Protocol
 
 
 class Environment(str, enum.Enum):
 	SANDBOX = "Sandbox"
 	PRODUCTION = "Production"
+
+
+class TokenStore(Protocol):
+	"""Keeps a login token between background jobs. Implementations must store it encrypted."""
+
+	def get(self, key: str) -> str | None: ...
+
+	def set(self, key: str, token: str, ttl_seconds: int) -> None: ...
+
+	def delete(self, key: str) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -33,6 +45,10 @@ class AdapterConfig:
 	password: str = field(default="", repr=False)
 	# Adapter-specific, non-secret options (for example the mock's behaviour).
 	options: dict = field(default_factory=dict)
+	# Services from the calling code. Optional: an adapter must also work without them.
+	token_store: TokenStore | None = field(default=None, repr=False, compare=False)
+	# True when a received document is already stored, for ASPs without an acknowledge call.
+	is_known_inbound: Callable[[str], bool] | None = field(default=None, repr=False, compare=False)
 
 
 class ASPStatus(str, enum.Enum):

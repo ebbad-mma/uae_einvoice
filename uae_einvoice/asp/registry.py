@@ -6,10 +6,37 @@ import json
 
 import frappe
 from frappe import _
+from frappe.utils.password import decrypt, encrypt
 
 from uae_einvoice.asp.base import AdapterConfig, BaseASPAdapter, Environment
 
 SETTINGS = "UAE E-Invoice Settings"
+LOG = "UAE E-Invoice Log"
+
+
+class EncryptedTokenStore:
+	"""ASP login tokens in the site's Redis cache, encrypted with the site's key."""
+
+	PREFIX = "uae_einvoice_asp_token::"
+
+	def get(self, key: str) -> str | None:
+		stored = frappe.cache.get_value(self.PREFIX + key, expires=True)
+		if not stored:
+			return None
+		try:
+			return decrypt(stored)
+		except Exception:  # the site's encryption key changed: log in again
+			return None
+
+	def set(self, key: str, token: str, ttl_seconds: int) -> None:
+		frappe.cache.set_value(self.PREFIX + key, encrypt(token), expires_in_sec=ttl_seconds)
+
+	def delete(self, key: str) -> None:
+		frappe.cache.delete_value(self.PREFIX + key)
+
+
+def is_known_inbound(reference: str) -> bool:
+	return bool(frappe.db.exists(LOG, {"direction": "Inbound", "asp_reference": reference}))
 
 
 def available_adapters() -> dict[str, str]:
@@ -53,6 +80,8 @@ def build_config(settings=None) -> AdapterConfig:
 		api_key=secret("api_key"),
 		password=secret("password"),
 		options=options,
+		token_store=EncryptedTokenStore(),
+		is_known_inbound=is_known_inbound,
 	)
 
 

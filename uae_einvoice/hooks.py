@@ -77,4 +77,5 @@ scheduler_events = {
 
 uae_einvoice_asp_adapters = {
 	"Mock": "uae_einvoice.asp.mock.MockASPAdapter",
+	"A-Cube": "uae_einvoice.asp.acube.ACubeASPAdapter",
 }

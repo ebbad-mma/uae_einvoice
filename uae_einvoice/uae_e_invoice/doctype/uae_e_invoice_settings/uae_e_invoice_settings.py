@@ -14,6 +14,7 @@ class UAEEInvoiceSettings(Document):
 	def validate(self):
 		self.validate_adapter()
 		self.validate_adapter_options()
+		self.validate_webhook_token()
 		self.validate_companies()
 		self.validate_vat_accounts()
 		self.validate_retry_policy()
@@ -54,6 +55,12 @@ class UAEEInvoiceSettings(Document):
 					"Adapter Options look like they contain credentials ({0}). Use the password fields instead."
 				).format(", ".join(leaked))
 			)
+
+	def validate_webhook_token(self):
+		# An unchanged password field holds only asterisks here.
+		token = self.webhook_token or ""
+		if token.strip("*") and len(token) < 20:
+			frappe.throw(_("Webhook Token must have at least 20 characters."))
 
 	def validate_companies(self):
 		seen = set()

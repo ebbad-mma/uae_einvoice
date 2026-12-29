@@ -161,6 +161,28 @@ Open **UAE E-Invoice Settings**:
 | | Purchase Taxes Template | Applied to drafts created from received e-invoices. |
 | VAT Accounts | Company, VAT Account | See section 3.2. |
 
+### 6.1 A-Cube
+
+| Field | What to enter |
+|---|---|
+| ASP Adapter | A-Cube |
+| Environment | Sandbox or Production. The address follows from it, so leave **Base URL** empty. |
+| Username, Password | The email and password of your A-Cube account. |
+| Webhook Token | Only if you use webhooks: a long random text (at least 20 characters). |
+
+Each company must first be onboarded as a legal entity in the same A-Cube environment, with the TIN your invoices are sent from.
+
+**Webhooks (optional).** Without them the app asks A-Cube for changes every 5 minutes. With them it asks as soon as A-Cube reports a change. Your site must be reachable over public HTTPS. In the A-Cube dashboard, create one webhook for each of these events: `invoice.outbound`, `credit_note.outbound`, `invoice.inbound` and `credit_note.inbound`, with:
+
+- Target: `https://<your site>/api/method/uae_einvoice.asp.acube_webhook.receive`
+- Authentication type: header
+- Key: `X-ACube-Token` (do not leave it empty: A-Cube's default key does not work with ERPNext)
+- Token: the same text as **Webhook Token** in the settings
+
+An e-invoice becomes **Accepted** only when the customer's provider has accepted it **and** A-Cube has reported it to the FTA. Until both are done it stays **Submitted**. Received e-invoices are looked up for the last 30 days; to go further back, set `{"inbound_lookback_days": 90}` in Adapter Options.
+
+### 6.2 Switch it on
+
 Finally tick **Enabled** and save. From now on, submitting a Sales Invoice of an enabled company sends it.
 
 ---

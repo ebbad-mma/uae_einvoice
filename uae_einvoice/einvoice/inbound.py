@@ -21,6 +21,7 @@ import json
 import frappe
 from frappe import _
 from frappe.utils import flt, nowdate
+from frappe.utils.synchronization import LockTimeoutError, filelock
 
 from uae_einvoice.asp.base import ASPError
 from uae_einvoice.asp.registry import get_adapter
@@ -38,7 +39,16 @@ TOTAL_TOLERANCE = 0.01
 
 
 def pull_inbound():
-	"""Scheduler: fetch new documents, store each one, then acknowledge it."""
+	"""Fetch new documents, store each one, then acknowledge it. Run by the scheduler and by
+	webhooks; the lock keeps two runs from storing the same document twice."""
+	try:
+		with filelock("uae_einvoice_pull_inbound", timeout=1):
+			_pull_inbound()
+	except LockTimeoutError:
+		return  # another run is busy; anything it misses comes with the next one
+
+
+def _pull_inbound():
 	settings = frappe.get_cached_doc(SETTINGS)
 	if not settings.enabled or not settings.pull_inbound:
 		return

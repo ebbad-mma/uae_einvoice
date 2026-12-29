@@ -284,16 +284,33 @@ def poll_statuses():
 		frappe.log_error(title="UAE e-invoice: status poll could not authenticate")
 		return
 	for name in names:
-		log = frappe.get_doc(LOG, name)
-		try:
-			result = adapter.get_status(log.asp_reference)
-		except ASPError:
-			continue  # try again on the next poll
-		except Exception:
-			# One bad log must not stop the others from being polled.
-			frappe.log_error(title=f"UAE e-invoice: status poll failed for {name}")
-			continue
-		apply_status(log, result)
+		poll_log(adapter, name)
+
+
+def refresh_status(log_name: str):
+	"""Ask the ASP about one document now, for example because its webhook reported a change."""
+	settings = frappe.get_cached_doc(SETTINGS)
+	if not settings.enabled or frappe.db.get_value(LOG, log_name, "status") != "Submitted":
+		return
+	adapter = get_adapter(settings)
+	try:
+		adapter.authenticate()
+	except ASPError:
+		return  # the scheduled poll tries again, and logs the error
+	poll_log(adapter, log_name)
+
+
+def poll_log(adapter, name: str):
+	log = frappe.get_doc(LOG, name)
+	try:
+		result = adapter.get_status(log.asp_reference)
+	except ASPError:
+		return  # try again on the next poll
+	except Exception:
+		# One bad log must not stop the others from being polled.
+		frappe.log_error(title=f"UAE e-invoice: status poll failed for {name}")
+		return
+	apply_status(log, result)
 
 
 def apply_status(log, result):

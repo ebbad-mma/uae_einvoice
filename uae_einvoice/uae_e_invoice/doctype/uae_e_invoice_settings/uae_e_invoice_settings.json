@@ -19,6 +19,7 @@
   "client_secret",
   "api_key",
   "password",
+  "webhook_token",
   "adapter_options",
   "section_retry",
   "max_retries",
@@ -79,7 +80,8 @@
    "fieldname": "base_url",
    "fieldtype": "Data",
    "label": "Base URL",
-   "options": "URL"
+   "options": "URL",
+   "description": "For A-Cube, leave empty: the sandbox or production address follows from Environment."
   },
   {
    "fieldname": "client_id",
@@ -89,7 +91,8 @@
   {
    "fieldname": "username",
    "fieldtype": "Data",
-   "label": "Username"
+   "label": "Username",
+   "description": "For A-Cube, the email you log in to the dashboard with."
   },
   {
    "default": "30",
@@ -116,6 +119,13 @@
    "fieldname": "password",
    "fieldtype": "Password",
    "label": "Password"
+  },
+  {
+   "depends_on": "eval:doc.asp_adapter==\"A-Cube\"",
+   "description": "A long random text that you also enter on the webhooks in your A-Cube dashboard. Leave empty if you do not use webhooks.",
+   "fieldname": "webhook_token",
+   "fieldtype": "Password",
+   "label": "Webhook Token"
   },
   {
    "description": "Non-secret, adapter-specific options. Never put credentials here; use the password fields.",
@@ -201,7 +211,7 @@
  "hide_toolbar": 0,
  "issingle": 1,
  "links": [],
- "modified": "2026-10-14 12:00:00.000000",
+ "modified": "2026-12-29 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "UAE E-Invoice",
  "name": "UAE E-Invoice Settings",
