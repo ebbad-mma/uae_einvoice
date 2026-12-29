@@ -1,3 +1,5 @@
+from frappe import __version__ as frappe_version
+
 app_name = "uae_einvoice"
 app_title = "UAE E-Invoice"
 app_publisher = "Ebbad"
@@ -6,6 +8,17 @@ app_email = "ebbadsiddique@gmail.com"
 app_license = "gpl-3.0"
 
 required_apps = ["erpnext"]
+
+# Tile on the apps screen. v16 serves the desk from /desk, v15 from /app.
+add_to_apps_screen = [
+	{
+		"name": app_name,
+		"logo": "/assets/uae_einvoice/images/uae-einvoice.svg",
+		"title": app_title,
+		"route": f"/{'app' if frappe_version.startswith('15.') else 'desk'}/uae-e-invoice",
+		"has_permission": "uae_einvoice.einvoice.api.has_app_permission",
+	}
+]
 
 # Installation
 # ------------

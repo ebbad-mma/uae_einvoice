@@ -279,7 +279,9 @@ class TestCharges(MappingTestCase):
 				"account_name": "Freight",
 				"company": w.COMPANY,
 				"parent_account": frappe.db.get_value(
-					"Account", {"company": w.COMPANY, "root_type": "Income", "is_group": 1}, order_by="lft desc"
+					"Account",
+					{"company": w.COMPANY, "root_type": "Income", "is_group": 1},
+					order_by="lft desc",
 				),
 			},
 		)

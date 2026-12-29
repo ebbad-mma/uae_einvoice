@@ -28,7 +28,7 @@ def check(company: str, months: int = 12, invoices: int = 20) -> list[dict]:
 	settings = frappe.get_cached_doc(SETTINGS)
 	since = add_months(nowdate(), -max(cint(months), 1))
 	check_company(company, settings, findings)
-	check_templates(company, findings)
+	check_templates(company, since, findings)
 	check_customers(company, since, findings)
 	check_items(company, since, findings)
 	try_recent_invoices(company, settings, min(cint(invoices), MAX_INVOICES), findings)
@@ -85,15 +85,48 @@ def check_company(company, settings, findings):
 		)
 
 
-def check_templates(company, findings):
-	for doctype, field in (
-		("Item Tax Template", "uae_vat_category"),
-		("Sales Taxes and Charges Template", "uae_default_vat_category"),
-	):
-		for name in frappe.get_all(
-			doctype, filters={"company": company, "disabled": 0, field: ["in", ["", None]]}, pluck="name"
-		):
-			findings.add(WARNING, _("VAT"), doctype, name, _("Has no UAE VAT category."))
+def check_templates(company, since, findings):
+	"""Only templates in use matter: ERPNext adds a dozen to every UAE company, and most
+	companies never use them."""
+	area = _("VAT")
+	used = frappe.db.sql_list(
+		"""select distinct tax.item_tax_template from `tabItem Tax` tax where tax.parenttype in ('Item', 'Item Group')
+		union select distinct item.item_tax_template from `tabSales Invoice Item` item
+			inner join `tabSales Invoice` si on si.name = item.parent
+			where si.company = %(company)s and si.docstatus = 1 and si.posting_date >= %(since)s""",
+		{"company": company, "since": since},
+	)
+	for name in _without_category("Item Tax Template", "uae_vat_category", company, used):
+		findings.add(WARNING, area, "Item Tax Template", name, _("Has no UAE VAT category."))
+
+	doctype, field = "Sales Taxes and Charges Template", "uae_default_vat_category"
+	if not frappe.db.exists(doctype, {"company": company, "disabled": 0, field: ["is", "set"]}):
+		findings.add(
+			WARNING,
+			area,
+			SETTINGS,
+			SETTINGS,
+			_("No tax template has a UAE VAT category yet. Use the Set Up VAT button in the settings."),
+		)
+	used = frappe.get_all(
+		"Sales Invoice",
+		filters={"company": company, "docstatus": 1, "posting_date": [">=", since]},
+		pluck="taxes_and_charges",
+		distinct=True,
+		order_by=None,
+	) + frappe.get_all(doctype, filters={"company": company, "is_default": 1}, pluck="name")
+	for name in _without_category(doctype, field, company, used):
+		findings.add(WARNING, area, doctype, name, _("Has no UAE VAT category."))
+
+
+def _without_category(doctype, field, company, names):
+	names = [name for name in names if name]
+	return frappe.get_all(
+		doctype,
+		filters={"name": ["in", names or [""]], "company": company, "disabled": 0, field: ["is", "not set"]},
+		pluck="name",
+		order_by="name",
+	)
 
 
 def check_customers(company, since, findings):
@@ -219,7 +252,11 @@ def try_recent_invoices(company, settings, limit, findings):
 			passed += 1
 	if passed:
 		findings.add(
-			"OK", area, "", "", _("{0} of the last {1} invoices would be valid e-invoices.").format(passed, len(names))
+			"OK",
+			area,
+			"",
+			"",
+			_("{0} of the last {1} invoices would be valid e-invoices.").format(passed, len(names)),
 		)
 
 

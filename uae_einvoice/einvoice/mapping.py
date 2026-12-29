@@ -210,9 +210,9 @@ class Mapper:
 					)
 				elif dec(tax.tax_amount) * self.sign < 0:
 					self.error(
-						_("Tax row {0} ({1}) is negative. Use a discount instead of a negative charge.").format(
-							tax.idx, tax.account_head
-						)
+						_(
+							"Tax row {0} ({1}) is negative. Use a discount instead of a negative charge."
+						).format(tax.idx, tax.account_head)
 					)
 
 	def check_unregistered_seller(self, type_code: str, lines: list[Line]):
@@ -446,7 +446,9 @@ class Mapper:
 					line.vat_aed = to_aed(line_vat, self.si.conversion_rate)
 
 	def advance_invoices(self) -> list[PrecedingInvoice]:
-		names = dict.fromkeys(row.uae_advance_invoice for row in self.si.items if row.get("uae_advance_invoice"))
+		names = dict.fromkeys(
+			row.uae_advance_invoice for row in self.si.items if row.get("uae_advance_invoice")
+		)
 		return [
 			PrecedingInvoice(name, getdate(frappe.db.get_value("Sales Invoice", name, "posting_date")))
 			for name in names
@@ -675,12 +677,7 @@ class Mapper:
 				).format(cu.name)
 			)
 		# ibr-135-ae, which exports are exempt from.
-		if (
-			flags[7] == "0"
-			and scheme == "0235"
-			and not is_valid_tin(endpoint)
-			and not (identifier or vat_id)
-		):
+		if flags[7] == "0" and scheme == "0235" and not is_valid_tin(endpoint) and not (identifier or vat_id):
 			self.error(
 				_(
 					"Customer {0}: enter their tax number in Tax ID (or UAE TIN). It is required when the "

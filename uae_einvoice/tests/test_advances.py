@@ -104,7 +104,9 @@ class TestAdvanceInvoicing(AdvanceTestCase):
 
 	def test_uneven_shares_add_up(self):
 		adv = self.advance(100)
-		inv = build(self.final([(w.ITEM_SERVICE, 1, 33.33)] * 3 + [(w.ITEM_GOODS, 7, 11.11)], (adv.name, 100)))
+		inv = build(
+			self.final([(w.ITEM_SERVICE, 1, 33.33)] * 3 + [(w.ITEM_GOODS, 7, 11.11)], (adv.name, 100))
+		)
 		self.assert_valid(inv)
 		self.assertEqual(sum(line.allowance for line in inv.lines), D("100.00"))
 
@@ -138,8 +140,7 @@ class TestAdvanceInvoicing(AdvanceTestCase):
 		si = self.final([(w.ITEM_SERVICE, 1, 5000)], (first.name, 600), (second.name, 500), submit=True)
 		self.assert_valid(build(si))
 		names = [
-			r["advance_invoice"]
-			for r in advances.get_open_advances(w.COMPANY, w.CUSTOMER_ONBOARDED, "AED")
+			r["advance_invoice"] for r in advances.get_open_advances(w.COMPANY, w.CUSTOMER_ONBOARDED, "AED")
 		]
 		self.assertNotIn(first.name, names)
 		self.assertNotIn(second.name, names)
@@ -155,7 +156,12 @@ class TestAdvanceInvoicing(AdvanceTestCase):
 		adv = self.advance(300)
 		si = self.final([(w.ITEM_SERVICE, 1, 1000)], (adv.name, 300))
 		income = frappe.db.get_value("Account", {"company": w.COMPANY, "root_type": "Income", "is_group": 0})
-		freight = {"charge_type": "Actual", "account_head": income, "tax_amount": 70, "description": "Freight"}
+		freight = {
+			"charge_type": "Actual",
+			"account_head": income,
+			"tax_amount": 70,
+			"description": "Freight",
+		}
 		vat = {
 			"charge_type": "On Previous Row Total",
 			"row_id": 1,

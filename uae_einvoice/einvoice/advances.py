@@ -171,7 +171,9 @@ def validate_sales_invoice(doc, method=None):
 		return
 	if flt(doc.discount_amount) or flt(doc.additional_discount_percentage):
 		frappe.throw(
-			_("Additional discounts cannot be combined with an advance deduction. Discount the items instead.")
+			_(
+				"Additional discounts cannot be combined with an advance deduction. Discount the items instead."
+			)
 		)
 	if any(tax.included_in_print_rate for tax in doc.get("taxes") or []):
 		frappe.throw(_("Advances cannot be deducted on an invoice whose prices include VAT."))
@@ -329,9 +331,9 @@ def make_advance_invoice(sales_order: str, percent: float) -> dict:
 	already = _advanced_on_order(order.name)
 	if already + flt(order.net_total) * percent / 100 > flt(order.net_total) + 0.01:
 		frappe.throw(
-			_("Advances of {0} {1} were already invoiced for this order; {2}% more exceeds its total.").format(
-				order.currency, f"{already:,.2f}", percent
-			)
+			_(
+				"Advances of {0} {1} were already invoiced for this order; {2}% more exceeds its total."
+			).format(order.currency, f"{already:,.2f}", percent)
 		)
 
 	groups: dict[str, float] = {}

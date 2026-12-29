@@ -291,7 +291,9 @@ class ACubeASPAdapter(BaseASPAdapter):
 					reference, ASPStatus.ACCEPTED, ["Accepted by A-Cube and reported to the FTA"], data
 				)
 			if reporting in ("rejected", "failed"):
-				problem = "was rejected by the FTA" if reporting == "rejected" else "got no answer from the FTA"
+				problem = (
+					"was rejected by the FTA" if reporting == "rejected" else "got no answer from the FTA"
+				)
 				return StatusResult(
 					reference,
 					ASPStatus.REJECTED,
@@ -307,7 +309,9 @@ class ACubeASPAdapter(BaseASPAdapter):
 		"""The document itself carries no reason; it is on the Message Level Status."""
 		fallback = "Rejected by the recipient's provider (A-Cube gave no reason)"
 		try:
-			rows = self._list("mls", {MLS_FILTER[resource]: document, "direction": "incoming", "mlsCode": "RE"})
+			rows = self._list(
+				"mls", {MLS_FILTER[resource]: document, "direction": "incoming", "mlsCode": "RE"}
+			)
 		except ASPError:
 			return "Rejected by the recipient's provider (the reason could not be read from A-Cube)"
 		return next((row["reason"] for row in rows if row.get("reason")), fallback)

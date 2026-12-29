@@ -22,6 +22,13 @@ def require_manager():
 		raise frappe.PermissionError(_("Only an Accounts Manager or E-Invoice Manager can do this."))
 
 
+def has_app_permission() -> bool:
+	"""Shows the app's tile on the apps screen (hooks: add_to_apps_screen)."""
+	return frappe.session.user == "Administrator" or bool(
+		{*MANAGER_ROLES, "Accounts User"} & set(frappe.get_roles())
+	)
+
+
 def _invoice(sales_invoice: str, ptype: str = "read"):
 	doc = frappe.get_doc("Sales Invoice", sales_invoice)
 	doc.check_permission(ptype)

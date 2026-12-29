@@ -121,7 +121,10 @@ class TestConnection(ACubeTestCase):
 
 	def test_expired_token_is_renewed_once(self):
 		store = MemoryStore()
-		self.server.routes[("GET", "invoices/x")] = [response(401, {}), response(body={"status": "processed"})]
+		self.server.routes[("GET", "invoices/x")] = [
+			response(401, {}),
+			response(body={"status": "processed"}),
+		]
 		result = self.adapter(token_store=store).get_status("invoices/x")
 		self.assertEqual(result.status, ASPStatus.PENDING)
 		self.assertEqual(self.server.logins, 2)
