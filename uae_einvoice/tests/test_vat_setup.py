@@ -79,3 +79,12 @@ class TestVatSetup(get_test_case_class()):
 		self.assertIn(w.TAXES_TEMPLATE, records)
 		self.assertNotIn(f"UAE Excise 100% - {w.ABBR}", records)
 		self.assertTrue([f for f in found if "Set Up VAT" in f["problem"]])
+
+	def test_uninstall_restores_negative_rate_check(self):
+		from uae_einvoice.install import before_uninstall
+
+		frappe.db.set_single_value("Selling Settings", "allow_negative_rates_for_items", 1)
+		frappe.db.set_single_value(vat_setup.SETTINGS, "restrict_negative_rates", 1)
+		before_uninstall()
+		self.assertFalse(frappe.db.get_single_value("Selling Settings", "allow_negative_rates_for_items"))
+		self.assertFalse(frappe.db.exists("Scheduled Job Type", {"method": ["like", "uae_einvoice.%"]}))

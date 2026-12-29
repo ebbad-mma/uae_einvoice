@@ -12,6 +12,15 @@ A Frappe app that makes ERPNext compliant with the UAE e-invoicing mandate. It:
 
 Supports Frappe/ERPNext v15 and v16. See `CHANGELOG.md` for what is included.
 
+## Installation
+
+```bash
+bench get-app <repository URL>
+bench --site <site> install-app uae_einvoice
+```
+
+Then open **UAE E-Invoice** in the menu and follow `docs/user_guide.md`.
+
 ## Documentation
 
 - `docs/user_guide.md`: setting up and using the app (for administrators and finance users).

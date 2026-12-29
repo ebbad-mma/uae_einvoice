@@ -46,6 +46,15 @@ Give the **E-Invoice Manager** role to someone who should manage e-invoicing wit
 
 ---
 
+Everything is on the **UAE E-Invoice** page in the menu: settings, the readiness report and the list of e-invoices. The steps in short:
+
+1. Company details and address (section 2).
+2. **Set Up VAT** in the settings, then a tax template on each item (section 3).
+3. Add your company to the settings and connect your ASP (section 6). For payment by credit transfer you need a **Bank Account**; only a System Manager can create the **Bank** it belongs to.
+4. Open **UAE E-Invoice Readiness** and work through what it lists (section 15).
+
+---
+
 ## 2. Set up your company
 
 Open your **Company** and fill in:
@@ -67,6 +76,10 @@ Then open your company's **Address** (the one set as your company address) and s
 This is the step that matters most. Every e-invoice line must carry a UAE VAT category, and the VAT ERPNext calculates must match it.
 
 ### 3.1 Use one VAT account
+
+**The quick way:** open **UAE E-Invoice Settings** and click **Set Up VAT**. Choose the company and the account your 5% sales VAT is posted to. The app creates the templates below, a sales tax template for them, and adds the account to the VAT accounts (3.2). Templates you already have are not changed, and one that already fits is reused. Then choose the right template on each item.
+
+To do it by hand, or to check the result:
 
 Use **one** output VAT account (for example "VAT 5%"), with **Item Tax Templates** that set the rate on that same account:
 

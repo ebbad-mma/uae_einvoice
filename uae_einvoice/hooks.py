@@ -28,6 +28,7 @@ add_to_apps_screen = [
 after_sync = "uae_einvoice.install.seed"
 after_migrate = "uae_einvoice.install.seed"
 setup_wizard_complete = "uae_einvoice.install.seed"
+before_uninstall = "uae_einvoice.install.before_uninstall"
 
 # Tests
 # -----
