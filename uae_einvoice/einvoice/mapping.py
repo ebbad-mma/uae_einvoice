@@ -187,9 +187,12 @@ class Mapper:
 			)
 		if has_deductions(si) and dec(si.discount_amount):
 			self.error(_("Additional discounts cannot be combined with an advance deduction."))
-		if dec(si.discount_amount) and si.apply_discount_on == "Grand Total":
+		if dec(si.discount_amount) and si.get("is_cash_or_non_trade_discount"):
 			self.error(
-				_("Additional discount on Grand Total is not supported. Apply the discount on Net Total.")
+				_(
+					"A cash or non-trade discount does not reduce the VAT, so it is not part of the e-invoice. "
+					"Untick Is Cash or Non Trade Discount, or record it when the customer pays."
+				)
 			)
 		if dec(si.write_off_amount):
 			self.error(_("Invoices with a write-off amount are not supported."))
@@ -199,11 +202,18 @@ class Mapper:
 			self.error(_("No VAT accounts are set for {0} in {1}.").format(self.si.company, SETTINGS))
 		for tax in self.si.get("taxes") or []:
 			if tax.account_head not in self.vat_accounts and dec(tax.tax_amount):
-				self.error(
-					_(
-						"Tax row {0} ({1}) is not a VAT account. Charges in the taxes table are not supported yet."
-					).format(tax.idx, tax.account_head)
-				)
+				if tax.included_in_print_rate:
+					self.error(
+						_("Tax row {0} ({1}): a charge cannot be included in the item prices.").format(
+							tax.idx, tax.account_head
+						)
+					)
+				elif dec(tax.tax_amount) * self.sign < 0:
+					self.error(
+						_("Tax row {0} ({1}) is negative. Use a discount instead of a negative charge.").format(
+							tax.idx, tax.account_head
+						)
+					)
 
 	def check_unregistered_seller(self, type_code: str, lines: list[Line]):
 		"""MoF guidelines 18.1.1 and 18.3.1: a company without a TRN identifies itself by its
@@ -234,17 +244,35 @@ class Mapper:
 	def build_lines(self) -> tuple[list[Line], list[AllowanceCharge]]:
 		si, s = self.si, self.sign
 		vat_rows = {t.name for t in si.get("taxes") or [] if t.account_head in self.vat_accounts}
+		self.vat_base = {name: self.vat_row_base(name) for name in vat_rows}
 		inclusive = any(t.included_in_print_rate for t in si.get("taxes") or [] if t.name in vat_rows)
 
 		line_vat: dict[str, list[Decimal]] = defaultdict(lambda: [Decimal(0), Decimal(0)])
 		self.line_taxes: dict[str, list] = defaultdict(list)
-		for lt in item_wise_tax(si):
-			if lt.tax_row in vat_rows:
-				line_vat[lt.item_row][0] += dec(lt.amount)
-				line_vat[lt.item_row][1] += dec(lt.base_amount)
+		line_taxes = item_wise_tax(si)
+		item_charges: dict[tuple, Decimal] = {
+			(lt.item_row, lt.tax_row): dec(lt.amount) for lt in line_taxes if lt.tax_row not in vat_rows
+		}
+		net_amounts = {row.name: dec(row.net_amount) for row in si.items}
+		charge_vat: dict[tuple, Decimal] = defaultdict(Decimal)
+		for lt in line_taxes:
+			if lt.tax_row not in vat_rows:
+				continue
+			on_net, charge_rows = self.vat_base[lt.tax_row]
+			shares = {c: item_charges.get((lt.item_row, c), Decimal(0)) for c in charge_rows}
+			base = (net_amounts[lt.item_row] if on_net else Decimal(0)) + sum(shares.values())
+			on_line = dec(lt.amount)
+			if base:
+				for charge_row, share in shares.items():
+					part = dec(lt.amount) * share / base
+					charge_vat[(lt.item_row, charge_row)] += part
+					on_line -= part
+			line_vat[lt.item_row][0] += on_line
+			if on_net:
 				self.line_taxes[lt.item_row].append(lt)
 
 		lines, discount_by_category, categories = [], defaultdict(Decimal), {}
+		row_categories: dict[str, TaxCategory] = {}
 		self.line_vat_doc: dict[str, Decimal] = {}
 		deductions = []
 		for row in si.items:
@@ -253,7 +281,7 @@ class Mapper:
 					_("Row {0}: a return must not mix positive and negative quantities.").format(row.idx)
 				)
 				continue
-			category = self.line_category(row)
+			category = row_categories[row.name] = self.line_category(row)
 			if row.get("uae_advance_invoice"):
 				deductions.append((category, dec(row.net_amount) * -s, line_vat[row.name][0] * -s))
 				continue
@@ -306,7 +334,80 @@ class Mapper:
 			for key, amount in discount_by_category.items()
 			if money(amount)
 		]
-		return lines, allowances
+		return lines, allowances + self.build_charges(row_categories, item_charges, charge_vat)
+
+	def vat_row_base(self, name: str) -> tuple[bool, list[str]]:
+		"""What a VAT row is calculated on: the items (True/False), and which charge rows."""
+		taxes = self.si.get("taxes") or []
+		row = next(t for t in taxes if t.name == name)
+		if row.charge_type not in ("On Previous Row Total", "On Previous Row Amount"):
+			return True, []
+		previous = int(row.row_id or 0)
+		covered = [
+			t.name
+			for t in taxes
+			if t.account_head not in self.vat_accounts
+			and (t.idx == previous if row.charge_type == "On Previous Row Amount" else t.idx <= previous)
+		]
+		return row.charge_type == "On Previous Row Total", covered
+
+	def build_charges(self, row_categories, item_charges, charge_vat) -> list[AllowanceCharge]:
+		"""Freight, surcharges and levies: the rows of the taxes table that are not VAT
+		(IBG-21). When VAT is calculated on a charge, the charge follows the items: ERPNext
+		spreads it over them, and each part takes the VAT category of its item. A charge
+		without VAT needs its own category, because nothing on the invoice tells which."""
+		charges = []
+		self.charge_vat_doc: dict[tuple, Decimal] = defaultdict(Decimal)
+		covered = {c for _on_net, rows in self.vat_base.values() for c in rows}
+		for tax in self.si.get("taxes") or []:
+			total = money(dec(tax.tax_amount_after_discount_amount) * self.sign)
+			if tax.account_head in self.vat_accounts or total <= 0:
+				continue
+			reason = strip_html_tags(tax.description or "").strip() or tax.account_head
+			if tax.name not in covered:
+				code = tax.get("uae_charge_vat_category")
+				if not code:
+					self.error(
+						_(
+							"Tax row {0} ({1}): no VAT is charged on this charge. To charge VAT on it, set the VAT "
+							"row below it to On Previous Row Total. If it has no VAT, choose its UAE VAT Category."
+						).format(tax.idx, reason)
+					)
+					continue
+				category = TaxCategory(code, Decimal(0) if code == "Z" else None)
+				charges.append(AllowanceCharge(True, total, category, reason, charge_reason_code(reason)))
+				continue
+
+			parts: dict[tuple, list] = {}
+			for row_name, category in row_categories.items():
+				share = item_charges.get((row_name, tax.name), Decimal(0)) * self.sign
+				vat = charge_vat.get((row_name, tax.name), Decimal(0)) * self.sign
+				part = parts.setdefault(category_key(category), [category, Decimal(0), Decimal(0)])
+				part[1] += share
+				part[2] += vat
+			spread = sum((p[1] for p in parts.values()), Decimal(0))
+			if not spread:
+				self.error(_("Tax row {0} ({1}) could not be spread over the items.").format(tax.idx, reason))
+				continue
+			if any(p[0].code == "AE" and p[1] for p in parts.values()):
+				self.error(
+					_(
+						"Tax row {0} ({1}): charges on reverse-charge items are not supported. "
+						"Add the charge as an item instead."
+					).format(tax.idx, reason)
+				)
+				continue
+			running, allocated = Decimal(0), Decimal(0)
+			for category, share, vat in parts.values():
+				running += share
+				amount = money(total * running / spread) - allocated
+				allocated += amount
+				if amount:
+					self.charge_vat_doc[(category.code, category.percent)] += vat
+					charges.append(
+						AllowanceCharge(True, amount, category, reason, charge_reason_code(reason))
+					)
+		return charges
 
 	def deduct_advances(self, lines: list[Line], deductions: list[tuple]):
 		"""MoF guidelines 17.1.1: show the balance on the lines, not a negative line. The
@@ -606,7 +707,12 @@ class Mapper:
 			g["tax"] += self.line_vat_doc.get(line.id, Decimal(0))
 		for ac in allowances:
 			key = (ac.category.code, ac.category.percent)
-			groups[key]["taxable"] += ac.amount if ac.is_charge else -ac.amount
+			group = groups.setdefault(
+				key, {"taxable": Decimal(0), "tax": Decimal(0), "category": ac.category}
+			)
+			group["taxable"] += ac.amount if ac.is_charge else -ac.amount
+		for key, vat in self.charge_vat_doc.items():
+			groups[key]["tax"] += vat
 
 		subtotals = [
 			TaxSubtotal(money(g["taxable"]), money(g["tax"]), g["category"]) for g in groups.values()
@@ -650,7 +756,8 @@ class Mapper:
 		si, s = self.si, self.sign
 		line_extension = sum((line.net_amount for line in lines), Decimal(0))
 		allowance_total = sum((a.amount for a in allowances if not a.is_charge), Decimal(0))
-		tax_exclusive = line_extension - allowance_total
+		charge_total = sum((a.amount for a in allowances if a.is_charge), Decimal(0))
+		tax_exclusive = line_extension - allowance_total + charge_total
 		tax_inclusive = tax_exclusive + tax_amount
 
 		if abs(tax_inclusive - money(dec(si.grand_total) * s)) > CENT:
@@ -670,6 +777,7 @@ class Mapper:
 			tax_inclusive=tax_inclusive,
 			payable=payable,
 			allowance_total=allowance_total or None,
+			charge_total=charge_total or None,
 			prepaid=prepaid,
 			rounding=rounding,
 		)
@@ -810,6 +918,12 @@ class Mapper:
 			self.error(_("Billing frequency 'Other' must be explained in Remarks."))
 		if any(line.category.code == "AE" for line in inv.lines) and not inv.buyer.vat_id:
 			self.error(_("Reverse charge requires the customer's TRN."))
+
+
+def charge_reason_code(reason: str) -> str:
+	"""UNCL7161: FC freight service, ABK miscellaneous. The text says what the charge is."""
+	words = ("freight", "shipping", "delivery", "transport", "courier")
+	return "FC" if any(word in reason.lower() for word in words) else "ABK"
 
 
 def category_key(category: TaxCategory) -> tuple:

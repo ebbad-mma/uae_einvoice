@@ -9,6 +9,7 @@ Pure Python (lxml), no frappe import.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, time
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -147,7 +148,10 @@ def add_allowance_charge(parent, ac: AllowanceCharge, currency: str):
 	cbc(el, "AllowanceChargeReasonCode", ac.reason_code)
 	cbc(el, "AllowanceChargeReason", ac.reason)
 	amount(el, "Amount", ac.amount, currency)
-	add_tax_category(el, "TaxCategory", ac.category)
+	category = ac.category
+	if category.code == "E" and category.percent is None:
+		category = replace(category, percent=Decimal(0))  # aligned-ibrp-e-06 and e-07
+	add_tax_category(el, "TaxCategory", category)
 
 
 def add_line(parent, line: Line, inv: EInvoice):

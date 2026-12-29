@@ -150,6 +150,28 @@ class TestAdvanceInvoicing(AdvanceTestCase):
 		self.assert_valid(inv)
 		self.assertEqual(inv.totals.payable, D("0.00"))
 
+	def test_with_freight(self):
+		"""VAT on the freight is charged in full; only the goods were paid in advance."""
+		adv = self.advance(300)
+		si = self.final([(w.ITEM_SERVICE, 1, 1000)], (adv.name, 300))
+		income = frappe.db.get_value("Account", {"company": w.COMPANY, "root_type": "Income", "is_group": 0})
+		freight = {"charge_type": "Actual", "account_head": income, "tax_amount": 70, "description": "Freight"}
+		vat = {
+			"charge_type": "On Previous Row Total",
+			"row_id": 1,
+			"account_head": w.VAT_ACCOUNT,
+			"rate": 5,
+			"description": "VAT",
+		}
+		si.set("taxes", [freight, vat])
+		si.save()
+		inv = build(si)
+		self.assert_valid(inv)
+		self.assertEqual(
+			(inv.lines[0].net_amount, inv.totals.charge_total, inv.tax_amount),
+			(D("700.00"), D("70.00"), D("38.50")),
+		)
+
 	def test_foreign_currency(self):
 		usd = {"customer": w.CUSTOMER_FOREIGN, "currency": "USD", "conversion_rate": 3.6725}
 		adv = self.advance(300, "Z", **usd)

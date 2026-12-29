@@ -758,5 +758,18 @@
   "options": "Sales Invoice",
   "read_only": 1,
   "search_index": 1
+ },
+ {
+  "description": "For charges without VAT, such as a government levy: Z zero rated, O out of scope. Leave empty when the VAT row is calculated on the charge.",
+  "doctype": "Custom Field",
+  "dt": "Sales Taxes and Charges",
+  "fieldname": "uae_charge_vat_category",
+  "fieldtype": "Select",
+  "insert_after": "description",
+  "label": "UAE VAT Category of This Charge",
+  "modified": "2026-12-29 19:00:00.000000",
+  "module": "UAE E-Invoice",
+  "name": "Sales Taxes and Charges-uae_charge_vat_category",
+  "options": "\nZ\nO"
  }
 ]

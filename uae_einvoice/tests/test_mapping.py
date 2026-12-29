@@ -264,15 +264,151 @@ class TestCreditNotes(MappingTestCase):
 		self.assert_blocked(w.make_return(original, reason=None), "Credit Note Reason")
 
 
-class TestBlocked(MappingTestCase):
-	def test_discount_on_grand_total(self):
-		si = w.make_invoice(
-			w.CUSTOMER_ONBOARDED,
-			[(w.ITEM_SERVICE, 1, 100)],
-			discount_amount=5,
-			apply_discount_on="Grand Total",
+class TestCharges(MappingTestCase):
+	"""Scenario 6: rows of the taxes table that are not VAT."""
+
+	FREIGHT = f"Freight - {w.ABBR}"
+
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		w.ensure(
+			"Account",
+			cls.FREIGHT,
+			{
+				"account_name": "Freight",
+				"company": w.COMPANY,
+				"parent_account": frappe.db.get_value(
+					"Account", {"company": w.COMPANY, "root_type": "Income", "is_group": 1}, order_by="lft desc"
+				),
+			},
 		)
-		self.assert_blocked(si, "Grand Total")
+		frappe.db.commit()  # nosemgrep: shared fixtures, like setup_world
+
+	def invoice(self, lines, taxes, customer=w.CUSTOMER_ONBOARDED, **values):
+		si = w.make_invoice(customer, lines, submit=False, taxes_and_charges=None, **values)
+		si.taxes_and_charges = w.TAXES_TEMPLATE  # the default VAT category, without its rows
+		si.set("taxes", taxes)
+		si.save()
+		si.submit()
+		return si
+
+	def freight(self, amount=100, **values):
+		return {
+			"charge_type": "Actual",
+			"account_head": self.FREIGHT,
+			"tax_amount": amount,
+			"description": "Freight",
+			**values,
+		}
+
+	def vat(self, charge_type="On Previous Row Total", row_id=1):
+		return {
+			"charge_type": charge_type,
+			"row_id": row_id,
+			"account_head": w.VAT_ACCOUNT,
+			"rate": 5,
+			"description": "VAT 5%",
+		}
+
+	def charges(self, inv):
+		return [(ac.category.code, ac.amount) for ac in inv.allowances_charges if ac.is_charge]
+
+	def test_freight_with_vat(self):
+		inv = build(self.invoice([(w.ITEM_GOODS, 2, 500)], [self.freight(), self.vat()]))
+		self.assert_valid(inv, "freight_with_vat")
+		self.assertEqual(self.charges(inv), [("S", D("100.00"))])
+		self.assertEqual(inv.lines[0].vat_aed, D("50.00"))  # the line without the freight's VAT
+		t = inv.totals
+		self.assertEqual(
+			(t.line_extension, t.charge_total, t.tax_exclusive, inv.tax_amount, t.payable),
+			(D("1000.00"), D("100.00"), D("1100.00"), D("55.00"), D("1155.00")),
+		)
+
+	def test_freight_vat_in_its_own_row(self):
+		taxes = [self.vat("On Net Total", None), self.freight(), self.vat("On Previous Row Amount", 2)]
+		inv = build(self.invoice([(w.ITEM_GOODS, 1, 1000)], taxes))
+		self.assert_valid(inv)
+		self.assertEqual((self.charges(inv), inv.tax_amount), ([("S", D("100.00"))], D("55.00")))
+
+	def test_freight_follows_the_vat_of_the_items(self):
+		si = self.invoice([(w.ITEM_GOODS, 1, 600), ("_UAE Item Z", 1, 400)], [self.freight(), self.vat()])
+		inv = build(si)
+		self.assert_valid(inv, "freight_mixed_vat")
+		self.assertEqual(self.charges(inv), [("S", D("60.00")), ("Z", D("40.00"))])
+		self.assertEqual(inv.tax_amount, D("33.00"))
+
+	def test_freight_on_exempt_items(self):
+		si = self.invoice([(w.ITEM_GOODS, 1, 600), ("_UAE Item E", 1, 400)], [self.freight(), self.vat()])
+		self.assert_valid(build(si))
+
+	def test_levy_without_vat(self):
+		taxes = [self.vat("On Net Total", None), self.freight(10, uae_charge_vat_category="O")]
+		inv = build(self.invoice([(w.ITEM_SERVICE, 1, 100)], taxes))
+		self.assert_valid(inv, "levy_without_vat")
+		self.assertEqual((self.charges(inv), inv.totals.payable), ([("O", D("10.00"))], D("115.00")))
+
+	def test_percentage_charge(self):
+		charge = self.freight(None, charge_type="On Net Total", rate=7)
+		inv = build(self.invoice([(w.ITEM_SERVICE, 1, 100), (w.ITEM_GOODS, 3, 33.33)], [charge, self.vat()]))
+		self.assert_valid(inv)
+		self.assertEqual(self.charges(inv), [("S", D("14.00"))])
+
+	def test_freight_with_discount_in_usd(self):
+		si = self.invoice(
+			[("_UAE Item Z", 3, 70), (w.ITEM_SERVICE, 1, 95)],
+			[self.freight(33), self.vat()],
+			customer=w.CUSTOMER_FOREIGN,
+			currency="USD",
+			conversion_rate=3.6725,
+			additional_discount_percentage=7,
+			apply_discount_on="Net Total",
+		)
+		self.assert_valid(build(si))
+
+	def test_freight_on_a_credit_note(self):
+		original = self.invoice([(w.ITEM_GOODS, 2, 500)], [self.freight(), self.vat()])
+		inv = build(w.make_return(original))
+		self.assert_valid(inv)
+		self.assertEqual((self.charges(inv), inv.totals.payable), ([("S", D("100.00"))], D("1155.00")))
+
+	def test_freight_on_reverse_charge_is_blocked(self):
+		si = self.invoice([(w.ITEM_RCM, 1, 1000)], [self.freight(), self.vat()])
+		self.assert_blocked(si, "reverse-charge items")
+
+	def test_negative_charge_is_blocked(self):
+		si = self.invoice([(w.ITEM_SERVICE, 1, 1000)], [self.freight(-5), self.vat()])
+		self.assert_blocked(si, "Use a discount")
+
+
+class TestGrandTotalDiscount(MappingTestCase):
+	def discounted(self, lines, amount, **values):
+		return w.make_invoice(
+			w.CUSTOMER_ONBOARDED, lines, discount_amount=amount, apply_discount_on="Grand Total", **values
+		)
+
+	def test_discount_on_grand_total(self):
+		"""105 less 5 including VAT: ERPNext lowers the net amounts, so the VAT falls too."""
+		si = self.discounted([(w.ITEM_SERVICE, 1, 100)], 5)
+		inv = build(si)
+		self.assert_valid(inv, "grand_total_discount")
+		self.assertEqual(inv.totals.tax_inclusive, D("100.00"))
+		self.assertEqual(inv.totals.allowance_total, D("4.76"))
+		self.assertEqual(inv.tax_amount, D("4.76"))
+
+	def test_mixed_vat(self):
+		lines = [(w.ITEM_SERVICE, 1, 333.33), (w.ITEM_GOODS, 7, 19.99), ("_UAE Item Z", 3, 45.5)]
+		for amount in (1, 17.35, 100, 250.01):
+			with self.subTest(amount=amount):
+				inv = build(self.discounted(lines, amount))
+				self.assert_valid(inv)
+
+
+class TestBlocked(MappingTestCase):
+	def test_cash_discount(self):
+		si = w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_SERVICE, 1, 100)], submit=False)
+		si.discount_amount, si.is_cash_or_non_trade_discount = 5, 1
+		self.assert_blocked(si, "cash or non-trade discount")
 
 	def test_uom_without_code(self):
 		si = w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_SERVICE, 1, 100)])
@@ -284,7 +420,7 @@ class TestBlocked(MappingTestCase):
 			frappe.db.set_value("UOM", "Nos", "uae_unece_code", "H87")
 			frappe.clear_cache(doctype="UOM")
 
-	def test_non_vat_tax_row(self):
+	def test_charge_without_vat_or_category(self):
 		si = w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_SERVICE, 1, 100)], submit=False)
 		si.append(
 			"taxes",
@@ -296,7 +432,7 @@ class TestBlocked(MappingTestCase):
 			},
 		)
 		si.calculate_taxes_and_totals()
-		self.assert_blocked(si, "not a VAT account")
+		self.assert_blocked(si, "Freight", "no VAT is charged", "On Previous Row Total")
 
 	def test_unsupported_transaction_type(self):
 		si = w.make_invoice(
@@ -312,7 +448,7 @@ class TestBlocked(MappingTestCase):
 	def test_allocated_advances(self):
 		si = w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_SERVICE, 1, 100)], submit=False)
 		si.append(
-			"Deduct Advance", {"reference_type": "Payment Entry", "reference_name": "PE-X", "allocated_amount": 50}
+			"advances", {"reference_type": "Payment Entry", "reference_name": "PE-X", "allocated_amount": 50}
 		)
 		self.assert_blocked(si, "Deduct Advance")
 
@@ -441,12 +577,6 @@ class TestVatRounding(MappingTestCase):
 
 class TestLaterScenarios(unittest.TestCase):
 	"""Planned scenarios, kept visible in every test run until they are built."""
-
-	@unittest.skip(LATER + ": #6 document-level charges; v1 blocks non-VAT tax rows (TestBlocked)")
-	def test_document_level_charges(self): ...
-
-	@unittest.skip(LATER + ": #10 advance payments; v1 blocks allocated advances (TestBlocked)")
-	def test_advances(self): ...
 
 	@unittest.skip(LATER + ": #11 free zone (flag 1, beneficiary)")
 	def test_free_zone(self): ...
