@@ -52,10 +52,15 @@ frappe.ui.form.on("Sales Invoice", {
 		if (frm.doc.docstatus === 0 && !frm.doc.is_return) {
 			frm.add_custom_button(__("Deduct Advance"), () => uae_einvoice.deduct_advance(frm), __("Get Items From"));
 		}
+		// The form refreshes several times while saving or cancelling: only the last answer counts.
+		const request = (frm.uae_status_request = (frm.uae_status_request || 0) + 1);
 		if (frm.is_new() || (frm.doc.docstatus !== 1 && !frm.doc.uae_einvoice_log)) return;
-		frappe
-			.call(`${uae_einvoice.API}.get_status`, { sales_invoice: frm.doc.name })
-			.then((r) => r.message && uae_einvoice.render(frm, r.message));
+		const name = frm.doc.name;
+		frappe.call(`${uae_einvoice.API}.get_status`, { sales_invoice: name }).then((r) => {
+			if (r.message && request === frm.uae_status_request && name === frm.doc.name) {
+				uae_einvoice.render(frm, r.message);
+			}
+		});
 	},
 });
 
@@ -76,11 +81,12 @@ uae_einvoice.render = function (frm, info) {
 		}
 		if (info.asp_reference) parts.push(__("ASP ref {0}", [frappe.utils.escape_html(info.asp_reference)]));
 
-		let html = `<div>${__("UAE e-invoice")}: ${parts.join(" &middot; ")}</div>`;
+		let html = `<div class="uae-einvoice-headline">${__("UAE e-invoice")}: ${parts.join(" &middot; ")}</div>`;
 		const problem = ["Failed", "Rejected"].includes(info.status) || info.retry_count;
 		if (problem && info.error_message) {
 			html += `<div class="text-muted small" style="white-space: pre-wrap; margin-top: 4px">${frappe.utils.escape_html(info.error_message)}</div>`;
 		}
+		frm.layout.wrapper.find(".uae-einvoice-headline").closest(".form-message").remove();
 		frm.dashboard.set_headline_alert(html);
 	}
 

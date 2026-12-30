@@ -20,6 +20,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 - An invoice that was issued as an e-invoice could be cancelled, and one cancelled while queued was still sent. Issued invoices now need a credit note; the others get the status Cancelled and are not sent.
 - An amended invoice kept the UUID, log and status of the invoice it replaced, and clicking Amend showed "Not found".
+- The e-invoice status line appeared twice on the Sales Invoice after cancelling.
 - After changing from Sandbox to Production, waiting sandbox invoices would have been sent for real, and invoices accepted by the sandbox could not be issued.
 - Opening invoices were sent as new e-invoices.
 - Invoices whose prices include VAT often failed `ibr-147-ae`, because ERPNext rounds the price without VAT. The same rule failed when quantity x price ended on half a cent.
