@@ -1,5 +1,7 @@
 # UAE E-Invoice
 
+[![Tests](https://github.com/ebbad-mma/uae_einvoice/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/ebbad-mma/uae_einvoice/actions/workflows/tests.yml)
+
 A Frappe app that makes ERPNext compliant with the UAE e-invoicing mandate. It:
 
 - converts Sales Invoices and return Sales Invoices into PINT AE (UBL 2.1) XML
