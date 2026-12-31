@@ -65,6 +65,8 @@ jobs:
             --admin-password admin --mariadb-user-host-login-scope='%' \
             --install-app erpnext --install-app uae_einvoice
           bench --site test.localhost set-config allow_tests true
+          # The assets are not built; printing only needs the list of them to exist.
+          mkdir -p sites/assets && echo '{}' > sites/assets/assets.json
       - name: Run the tests
         working-directory: bench
         run: bench --site test.localhost run-tests --app uae_einvoice
