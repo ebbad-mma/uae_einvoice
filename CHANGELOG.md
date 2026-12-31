@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
-- `checker/`: a public website that checks a UAE e-invoice file and explains every mistake in plain words. It runs without ERPNext.
+- `checker/`: a free website that checks a UAE e-invoice file in the browser and explains every mistake in plain words (https://ebbad-mma.github.io/uae_einvoice/).
 - Customer advances (MoF guidelines, Appendix 5): advance invoice from a Sales Order, **Deduct Advance** on the final invoice, balances that cannot be overdrawn, and one-click setup.
 - Freight and other charges as document-level charges, split by VAT category, and additional discounts on Grand Total.
 - Transaction types free zone, deemed supply, summary invoice, continuous supply, disclosed agent billing and e-commerce, alone or combined.

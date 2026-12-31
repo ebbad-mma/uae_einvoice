@@ -29,7 +29,7 @@ Then open **UAE E-Invoice** in the menu and follow `docs/user_guide.md`.
 - `docs/field_mapping.md`: how each PINT AE field is filled from ERPNext, and the design decisions.
 - `docs/spec_conflicts.md`: inconsistencies in the published specs and how this app handles them.
 - `docs/upstream_issues.md`: ERPNext problems found while building this app, with reproductions.
-- `checker/README.md`: a small public website that checks an e-invoice file with the same rules.
+- `checker/README.md`: the [free e-invoice checker](https://ebbad-mma.github.io/uae_einvoice/), a website that uses the same rules.
 - `docs/specs/VERSIONS.md`: the exact spec versions this app is built against.
 
 ## Development setup

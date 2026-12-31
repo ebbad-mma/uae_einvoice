@@ -1,26 +1,21 @@
 # UAE e-invoice checker
 
-A small public website. Visitors upload a UAE e-invoice (PINT AE XML) and see every mistake in plain words. It uses the validation code and official rules of the ERPNext app, but needs neither Frappe nor a database.
+A free website: choose a UAE e-invoice (PINT AE XML) and see every mistake in plain words. Live at https://ebbad-mma.github.io/uae_einvoice/
 
-Run it from the repository root:
-
-```bash
-pip install -r checker/requirements.txt
-PYTHONPATH=. python checker/app.py        # http://127.0.0.1:8030
-PYTHONPATH=.:checker python -m pytest checker/test_checker.py
-```
-
-Or with Docker:
+The check runs in the visitor's browser with the same schemas and official rules as the ERPNext app. There is no server, and the page's security policy stops it from sending a file anywhere.
 
 ```bash
-docker build -f checker/Dockerfile -t uae-einvoice-checker .
-docker run -p 8030:8030 --memory 1g uae-einvoice-checker
+cd checker
+npm ci
+npm run build                      # writes dist/, ready for any static host
+npm run serve                      # http://localhost:8030
+PYTHON=<python with lxml and saxonche> npm test
 ```
 
-| Setting | Meaning |
-|---|---|
-| `CHECKER_CONTACT_URL` | Where the contact button leads. Without it, the contact section is hidden. |
-| `CHECKER_CONTACT_LABEL` | Text of the button. |
-| `HOST`, `PORT` | Address to listen on. |
+The test opens the page in Chrome and compares its findings with the app's own validation on several hundred correct and damaged invoices.
 
-Put it behind a proxy that provides HTTPS and limits requests per visitor. Do not log request bodies there: the page promises that files are not stored.
+`src/help.json` holds the plain-language explanations. Rules without one show the official text.
+
+Every push to `main` that changes the checker or the rules is tested and published by `.github/workflows/checker.yml`.
+
+SaxonJS, which runs the rules, is free to use as part of an application but is not open source. The build downloads it from Saxonica; it is not kept in this repository.

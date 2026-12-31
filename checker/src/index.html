@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- connect-src 'self': the browser itself stops this page from sending a file anywhere else. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<title>UAE e-invoice checker</title>
+<meta name="description" content="Check a UAE e-invoice file (PINT AE XML) against the official rules. Every mistake is explained in plain words. Free, no sign-up, and the file stays on your computer.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script src="saxon/SaxonJS2.rt.js" defer></script>
+<script src="page.js" type="module"></script>
+</head>
+<body>
+<header><a href="./">UAE e-invoice checker</a></header>
+<main>
+<div id="result" aria-live="polite"></div>
+<div id="intro">
+  <h1>Check a UAE e-invoice before you send it</h1>
+  <p class="lead">Choose the XML file your accounting software made. You see every mistake in plain words, and how to fix it.</p>
+</div>
+
+<p class="error" id="error" role="alert" hidden></p>
+<form id="form">
+  <label class="drop" id="drop">
+    <span class="drop-title">Choose an XML file</span>
+    <span class="drop-note" id="chosen">or drop it here, up to 1 MB</span>
+    <input type="file" id="file" accept=".xml,text/xml,application/xml">
+  </label>
+  <button type="button" class="link" id="clear" hidden>Remove this file</button>
+  <details class="paste">
+    <summary>Paste the text instead</summary>
+    <label for="xml">XML text</label>
+    <textarea id="xml" rows="8" spellcheck="false"></textarea>
+  </details>
+  <div class="actions">
+    <button id="check">Check the invoice</button>
+    <button type="button" class="link" id="example">See an example with mistakes</button>
+  </div>
+</form>
+<p class="privacy">Free, no sign-up. The check runs in your browser, so your file never leaves your computer.</p>
+<noscript><p class="error">This page needs JavaScript, because the check runs in your browser.</p></noscript>
+
+<section>
+  <h2>When you have to start</h2>
+  <table>
+    <thead><tr><th>Yearly revenue</th><th>Appoint a provider by</th><th>Send e-invoices from</th></tr></thead>
+    <tbody>
+      <tr><td>AED 50 million or more</td><td>30 October 2026</td><td>1 January 2027</td></tr>
+      <tr><td>Under AED 50 million</td><td>31 March 2027</td><td>1 July 2027</td></tr>
+    </tbody>
+  </table>
+  <p class="source">Source: <a href="https://mof.gov.ae/wp-content/uploads/2026/10/UAE-Electronic-Invoicing-Guidelines_En.pdf">UAE Ministry of Finance guidelines</a>, version 2.1</p>
+</section>
+
+<section>
+  <h2>What is checked</h2>
+  <p>The layout of the file (UBL 2.1) and the published UAE rules (PINT AE Billing 1.0.4), for invoices and credit notes. This is not a government service.</p>
+  <p>It cannot tell whether a tax number really exists, or whether your buyer can receive e-invoices. Your provider checks that.</p>
+  <p>To compare with your own file, download <a href="samples/correct.xml" download>a correct invoice</a>.</p>
+</section>
+
+<section>
+  <h2>Do you use ERPNext?</h2>
+  <p>The same check can run inside ERPNext, so mistakes are stopped before an invoice is sent. The app is <a href="https://github.com/ebbad-mma/uae_einvoice">open source on GitHub</a>. Questions are welcome <a href="https://github.com/ebbad-mma/uae_einvoice/issues">there too</a>.</p>
+</section>
+</main>
+<footer>
+  <p>Uses <a href="saxon/LICENSE.txt">SaxonJS</a> (© Saxonica), <a href="licenses/libxml2-wasm.txt">libxml2-wasm</a>, <a href="licenses/libxml2.txt">libxml2</a> and the <a href="licenses/pint-ae.txt">PINT AE rules</a>.</p>
+</footer>
+</body>
+</html>
