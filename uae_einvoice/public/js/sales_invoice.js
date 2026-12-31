@@ -83,8 +83,9 @@ uae_einvoice.render = function (frm, info) {
 
 		let html = `<div class="uae-einvoice-headline">${__("UAE e-invoice")}: ${parts.join(" &middot; ")}</div>`;
 		const problem = ["Failed", "Rejected"].includes(info.status) || info.retry_count;
-		if (problem && info.error_message) {
-			html += `<div class="text-muted small" style="white-space: pre-wrap; margin-top: 4px">${frappe.utils.escape_html(info.error_message)}</div>`;
+		const note = info.status === "Submitted" ? info.asp_status_message : problem && info.error_message;
+		if (note) {
+			html += `<div class="text-muted small" style="white-space: pre-wrap; margin-top: 4px">${frappe.utils.escape_html(note)}</div>`;
 		}
 		frm.layout.wrapper.find(".uae-einvoice-headline").closest(".form-message").remove();
 		frm.dashboard.set_headline_alert(html);

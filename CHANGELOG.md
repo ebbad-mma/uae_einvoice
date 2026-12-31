@@ -15,6 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Set Up VAT** in the settings: creates the tax templates on one VAT account, or reuses those that fit.
 - Uninstalling removes the scheduled jobs and turns ERPNext's check on negative rates back on.
 - Checked on new installs of ERPNext v15 and v16 (24 December 2026): installing before and after the setup wizard, upgrading, uninstalling and reinstalling, following the user guide as an Accounts Manager.
+- When A-Cube cannot deliver an e-invoice to the customer's provider, the invoice says so and what to check, while A-Cube keeps trying.
 - Received e-invoices that this site sent itself get the status Own Copy instead of Needs Review.
 - Sandbox check on 2026-12-29: A-Cube accepted 13 invoices covering an advance and its final invoice, taxed and untaxed charges, a Grand Total discount and the transaction types above.
 

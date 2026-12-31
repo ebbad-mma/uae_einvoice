@@ -65,6 +65,16 @@ class TestACubeFlow(JobsTestCase):
 		self.assertEqual(si.uae_einvoice_status, "Accepted")
 		self.assertEqual(self.server.logins, 1)  # one token for the send and the poll
 
+	def test_undelivered_is_explained_until_delivered(self):
+		si, log = self.sent()
+		document = ("GET", f"invoices/{self.uuid}")
+		for status, note in (("delivery_failed", "customer's TIN"), ("delivered", "Waiting for")):
+			self.server.routes[document] = response(body={"status": status, "reportingStatus": "accepted"})
+			jobs.poll_statuses()
+			log.reload()
+			self.assertEqual(log.status, "Submitted")
+			self.assertIn(note, log.asp_status_message)
+
 	def test_timeout_is_retried_and_validation_error_is_not(self):
 		self.server.routes[("POST", "invoices")] = requests.ReadTimeout()
 		log = self.run_job(self.submit())

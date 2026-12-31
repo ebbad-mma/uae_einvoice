@@ -254,7 +254,9 @@ class TestStatus(ACubeTestCase):
 
 	def test_pending(self):
 		for status in ("processed", "sending_failed", "delivered", "delivery_failed", "something_new", None):
-			self.assertEqual(self.status(status, "accepted").status, ASPStatus.PENDING, status)
+			result = self.status(status, "accepted")
+			self.assertEqual(result.status, ASPStatus.PENDING, status)
+			self.assertEqual(bool(result.messages), status == "delivery_failed", status)
 
 	def test_accepted_needs_the_fta_report(self):
 		self.assertEqual(self.status("accepted", "accepted").status, ASPStatus.ACCEPTED)

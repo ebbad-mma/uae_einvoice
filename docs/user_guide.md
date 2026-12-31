@@ -214,7 +214,7 @@ Submit the Sales Invoice as usual. Submission is never delayed or blocked by e-i
 |---|---|---|
 | Queued | Waiting to be sent, or waiting to retry after the ASP could not be reached ("retry 2 at ...") | Nothing; it retries by itself |
 | Validated | The e-invoice was built and passed all UAE checks | Nothing |
-| Submitted | Handed to your ASP; waiting for its confirmation | Nothing |
+| Submitted | Handed to your ASP; waiting for its confirmation | Nothing, unless the banner says the customer could not be reached: then check the customer's TIN and ask them whether they are registered. Do not send it again; the ASP keeps trying |
 | Accepted | Delivered to your customer's ASP and reported to the FTA | Done |
 | Rejected | Your ASP or the customer's ASP rejected it; the reason is shown | Fix the cause (see the message), then **Resend** |
 | Failed | It could not be sent: a problem in the invoice data, a setup problem, or the ASP refused your credentials | Read the message, fix the data or setup, then **Resend** |

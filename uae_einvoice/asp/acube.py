@@ -57,6 +57,12 @@ INBOUND_LOOKBACK_DAYS = 30
 TRANSIENT_CODES = (408, 425, 429)
 UBL_CBC = "{urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2}"
 
+# Not final: A-Cube repeats the delivery itself. A wrong or unregistered buyer TIN ends here.
+UNDELIVERED = (
+	"A-Cube could not deliver this e-invoice to the customer's provider. It keeps trying, so do not "
+	"send it again. Check that the customer's TIN is right and that they are registered for e-invoicing"
+)
+
 
 class _BearerAuth(requests.auth.AuthBase):
 	"""Keeps the token out of the headers dict, which tracebacks can print."""
@@ -306,7 +312,8 @@ class ACubeASPAdapter(BaseASPAdapter):
 					data,
 					True,
 				)
-		return StatusResult(reference, ASPStatus.PENDING, [], data, status == "accepted")
+		messages = [UNDELIVERED] if status == "delivery_failed" else []
+		return StatusResult(reference, ASPStatus.PENDING, messages, data, status == "accepted")
 
 	def _rejection_reason(self, resource: str, document: str) -> str:
 		"""The document itself carries no reason; it is on the Message Level Status."""

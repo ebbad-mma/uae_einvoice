@@ -271,7 +271,7 @@ def _process_log(log_name: str):
 		# The ASP in Settings may have changed while this waited; polling goes by this name.
 		asp_adapter=settings.asp_adapter,
 		asp_reference=result.reference,
-		asp_status_message=_("Submitted to the ASP"),
+		asp_status_message=_("Waiting for the ASP's confirmation"),
 		error_message=None,
 		next_retry_at=None,
 	)
@@ -458,7 +458,9 @@ def apply_status(log, result):
 	elif result.status == ASPStatus.REJECTED:
 		log.set_status("Rejected", "; ".join(result.messages) or _("Rejected by the ASP"))
 	else:
-		log.db_set("last_status_at", now_datetime())
+		# Also clears the note about a problem that has been solved since.
+		message = "; ".join(result.messages) or _("Waiting for the ASP's confirmation")
+		log.db_set({"last_status_at": now_datetime(), "asp_status_message": message})
 
 
 # Helpers ----------------------------------------------------------------------------
