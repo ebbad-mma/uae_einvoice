@@ -69,6 +69,23 @@ GTIN_BARCODE_TYPES = ("EAN", "EAN-8", "EAN-13", "GTIN", "GTIN-14", "UPC", "UPC-A
 DEFAULT_REMARKS = ("No Remarks",)
 
 
+def is_gtin(code: str | None) -> bool:
+	"""8, 12, 13 or 14 digits of which the last is the GS1 check digit."""
+	code = (code or "").strip()
+	if len(code) not in (8, 12, 13, 14) or not (code.isascii() and code.isdigit()):
+		return False
+	total = sum(int(digit) * (3 if i % 2 else 1) for i, digit in enumerate(reversed(code)))
+	return total % 10 == 0
+
+
+def find_gtin(barcodes) -> str | None:
+	"""Barcode Type is optional in ERPNext, so without one the number itself decides."""
+	for row in barcodes or []:
+		if row.barcode_type in GTIN_BARCODE_TYPES or (not row.barcode_type and is_gtin(row.barcode)):
+			return row.barcode
+	return None
+
+
 class MappingError(frappe.ValidationError):
 	pass
 
@@ -351,7 +368,7 @@ class Mapper:
 					amount_aed=to_aed(dec(row.net_amount) * s + vat_doc, si.conversion_rate),
 					vat_aed=vat_aed,
 					seller_item_id=row.item_code,
-					gtin=self.gtin(item),
+					gtin=find_gtin(item.get("barcodes")),
 					hs_code=item.get("customs_tariff_number") or None,
 					item_type="G"
 					if item.get("uae_item_type") == "G" and item.get("customs_tariff_number")
@@ -565,19 +582,13 @@ class Mapper:
 			self.error(_("UOM {0}: {1} is not a valid UN/ECE Rec 20 code.").format(row.uom, code))
 		return code or ""
 
-	def gtin(self, item) -> str | None:
-		for barcode in item.get("barcodes") or []:
-			if barcode.barcode_type in GTIN_BARCODE_TYPES:
-				return barcode.barcode
-		return None
-
 	def check_line(self, row, line: Line, item):
 		if line.category.code == "AE":
 			if not line.gtin:
 				self.error(
-					_("Row {0}: reverse-charge item {1} has no GTIN barcode (scheme 0160).").format(
-						row.idx, frappe.bold(row.item_code)
-					)
+					_(
+						"Row {0}: reverse-charge item {1} has no GTIN barcode. Add it on the Item, under Inventory > Barcodes."
+					).format(row.idx, frappe.bold(row.item_code))
 				)
 			if not line.rcm_goods_type:
 				self.error(

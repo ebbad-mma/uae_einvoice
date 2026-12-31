@@ -19,6 +19,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 - An invoice that was issued as an e-invoice could be cancelled, and one cancelled while queued was still sent. Issued invoices now need a credit note; the others get the status Cancelled and are not sent.
+- A product barcode was not recognised when its Barcode Type was left empty, which ERPNext allows. A valid GTIN now counts without it, and the message says where to add one.
 - An issued invoice could still be cancelled in two cases: when the customer had received it but the report to the FTA failed, and when the ASP had stored it but its answer was lost. The first is recorded as **Delivered to Buyer** on the log; for the second the app asks the ASP before cancelling.
 - An e-invoice that was waiting when the ASP was changed in Settings was sent through the new ASP but its status was never asked, so it stayed Submitted.
 - Switching e-invoicing off did not stop invoices that were already waiting, and Resend still worked. They now wait until it is switched on again.

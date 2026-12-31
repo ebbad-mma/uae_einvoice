@@ -202,13 +202,15 @@ def check_items(company, since, findings):
 		fields=["parent", "item_tax_template"],
 	):
 		templates.setdefault(row.parent, set()).add(row.item_tax_template)
-	with_gtin = set(
-		frappe.get_all(
+	with_gtin = {
+		row.parent
+		for row in frappe.get_all(
 			"Item Barcode",
-			filters={"parent": ["in", items], "barcode_type": ["in", mapping.GTIN_BARCODE_TYPES]},
-			pluck="parent",
+			filters={"parent": ["in", items]},
+			fields=["parent", "barcode", "barcode_type"],
 		)
-	)
+		if mapping.find_gtin([row])
+	}
 	for name in items:
 		if not templates.get(name, set()) & reverse_charge:
 			continue

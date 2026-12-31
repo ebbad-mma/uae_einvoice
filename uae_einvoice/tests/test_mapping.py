@@ -17,6 +17,7 @@ from uae_einvoice.einvoice.mapping import (
 	MappingError,
 	NotApplicable,
 	build,
+	find_gtin,
 	price_for_amount,
 )
 from uae_einvoice.einvoice.serializer import to_xml
@@ -129,6 +130,20 @@ class TestReverseCharge(MappingTestCase):
 	def test_reverse_charge_without_gtin_is_blocked(self):
 		si = w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_RCM_NO_GTIN, 1, 1000)])
 		self.assert_blocked(si, "GTIN", w.ITEM_RCM_NO_GTIN)
+
+	def test_gtin_without_a_barcode_type(self):
+		"""The type is optional in ERPNext and is often left empty."""
+		for code, kind, found in (
+			("6291041500213", "", True),
+			("6291041500213", None, True),
+			("96385074", "", True),  # GTIN-8
+			("6291041500214", "", False),  # wrong check digit
+			("SHELF-0012", "", False),
+			("6291041500213", "CODE-39", False),
+			(w.GTIN, "EAN", True),
+		):
+			row = frappe._dict(barcode=code, barcode_type=kind)
+			self.assertEqual(find_gtin([row]), code if found else None, (code, kind))
 
 
 class TestExports(MappingTestCase):
