@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% if result %}{{ "Passed" if result.passed else "Mistakes found" }}: {% endif %}UAE e-invoice checker</title>
+<meta name="description" content="Check a UAE e-invoice file (PINT AE XML) against the official rules. Every mistake is explained in plain words. Free, no sign-up.">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/page.js" defer></script>
+</head>
+<body>
+<header><a href="/">UAE e-invoice checker</a></header>
+<main>
+
+{% if result %}
+{% set inv = result.invoice %}
+<section class="result {{ 'ok' if result.passed else 'bad' }}" aria-live="polite">
+  <p class="file">{{ file_name }}{% if sample %} (example){% endif %}</p>
+  {% if result.passed %}
+  <h1>No mistakes found</h1>
+  <p>The file follows the official UAE format and rules. Your provider makes the final check when you send it.</p>
+  {% else %}
+  {% set count = (result.problems | rejectattr("warning") | list | length) + result.more %}
+  <h1>{{ count }} {{ "mistake" if count == 1 else "mistakes" }} to fix</h1>
+  {% if result.incomplete %}<p>The layout of the file is wrong, so the invoice rules could not be checked yet. Fix this first, then check again.</p>{% endif %}
+  {% endif %}
+</section>
+
+{% if inv and inv.number %}
+<dl class="facts">
+  <div><dt>Number</dt><dd>{{ inv.number }}</dd></div>
+  {% if inv.issue_date %}<div><dt>Date</dt><dd>{{ inv.issue_date }}</dd></div>{% endif %}
+  {% if inv.seller and inv.seller.name %}<div><dt>Seller</dt><dd>{{ inv.seller.name }}</dd></div>{% endif %}
+  {% if inv.buyer and inv.buyer.name %}<div><dt>Buyer</dt><dd>{{ inv.buyer.name }}</dd></div>{% endif %}
+</dl>
+{% endif %}
+
+{% if result.problems %}
+<ol class="problems">
+  {% for p in result.problems %}
+  <li>
+    <p class="help">{% if p.warning %}<b>Advice:</b> {% endif %}{{ p.help }}</p>
+    {% if p.where %}<p class="where">{{ p.where[:5] | join("; ") }}{% if p.where | length > 5 %} and {{ p.where | length - 5 }} more{% endif %}</p>{% endif %}
+    <details{% if p.rule == "ubl-xsd" %} open{% endif %}>
+      <summary>{% if p.own %}Our own check{% elif p.rule in ("ubl-xsd", "xml-syntax", "xml-doctype", "rules-stopped") %}Technical detail{% else %}Official rule {{ p.rule }}{% endif %}</summary>
+      <p>{{ p.official }}{% if p.own %}. The official rules have a check for this, but it does not run on the seller’s and buyer’s address.{% endif %}</p>
+    </details>
+  </li>
+  {% endfor %}
+</ol>
+{% if result.more %}<p>{{ result.more }} more are not shown. Fix these first, then check again.</p>{% endif %}
+{% endif %}
+
+<h2>Check another file</h2>
+{% else %}
+<h1>Check a UAE e-invoice before you send it</h1>
+<p class="lead">Upload the XML file your accounting software made. You see every mistake in plain words, and how to fix it.</p>
+{% endif %}
+
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="/" enctype="multipart/form-data">
+  <label class="drop" id="drop">
+    <span class="drop-title">Choose an XML file</span>
+    <span class="drop-note" id="chosen">or drop it here, up to 1 MB</span>
+    <input type="file" name="file" id="file" accept=".xml,text/xml,application/xml">
+  </label>
+  <details class="paste">
+    <summary>Paste the text instead</summary>
+    <label for="xml">XML text</label>
+    <textarea id="xml" name="xml" rows="8" spellcheck="false"></textarea>
+  </details>
+  <div class="actions">
+    <button>Check the invoice</button>
+    {% if not result %}<a href="/sample/mistakes">See an example with mistakes</a>{% endif %}
+  </div>
+</form>
+<p class="privacy">Free, no sign-up. Your file is checked in memory and is not stored.</p>
+
+{% if not result %}
+<section>
+  <h2>When you have to start</h2>
+  <table>
+    <thead><tr><th>Yearly revenue</th><th>Appoint a provider by</th><th>Send e-invoices from</th></tr></thead>
+    <tbody>
+      <tr><td>AED 50 million or more</td><td>30 October 2026</td><td>1 January 2027</td></tr>
+      <tr><td>Under AED 50 million</td><td>31 March 2027</td><td>1 July 2027</td></tr>
+    </tbody>
+  </table>
+  <p class="source">Source: <a href="https://mof.gov.ae/wp-content/uploads/2026/10/UAE-Electronic-Invoicing-Guidelines_En.pdf">UAE Ministry of Finance guidelines</a>, version 2.1</p>
+</section>
+
+<section>
+  <h2>What is checked</h2>
+  <p>The layout of the file (UBL 2.1) and the published UAE rules (PINT AE Billing 1.0.4), for invoices and credit notes. This is not a government service.</p>
+  <p>It cannot tell whether a tax number really exists, or whether your buyer can receive e-invoices. Your provider checks that.</p>
+  <p>To compare with your own file, download <a href="/sample/correct?download">a correct invoice</a>.</p>
+</section>
+{% endif %}
+
+{% if contact_url %}
+<section class="contact">
+  <h2>Do you use ERPNext?</h2>
+  <p>The same check can run inside ERPNext, so mistakes are stopped before an invoice is sent.</p>
+  <p><a class="button" href="{{ contact_url }}">{{ contact_label }}</a></p>
+</section>
+{% endif %}
+</main>
+</body>
+</html>

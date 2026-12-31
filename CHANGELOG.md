@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- `checker/`: a public website that checks a UAE e-invoice file and explains every mistake in plain words. It runs without ERPNext.
 - Customer advances (MoF guidelines, Appendix 5): advance invoice from a Sales Order, **Deduct Advance** on the final invoice, balances that cannot be overdrawn, and one-click setup.
 - Freight and other charges as document-level charges, split by VAT category, and additional discounts on Grand Total.
 - Transaction types free zone, deemed supply, summary invoice, continuous supply, disclosed agent billing and e-commerce, alone or combined.
@@ -19,6 +20,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 - An invoice that was issued as an e-invoice could be cancelled, and one cancelled while queued was still sent. Issued invoices now need a credit note; the others get the status Cancelled and are not sent.
+- Received files with a byte order mark or an encoding other than UTF-8 could not be processed, nor could files without a taxable amount in the VAT summary.
 - A product barcode was not recognised when its Barcode Type was left empty, which ERPNext allows. A valid GTIN now counts without it, and the message says where to add one.
 - An issued invoice could still be cancelled in two cases: when the customer had received it but the report to the FTA failed, and when the ASP had stored it but its answer was lost. The first is recorded as **Delivered to Buyer** on the log; for the second the app asks the ASP before cancelling.
 - An e-invoice that was waiting when the ASP was changed in Settings was sent through the new ASP but its status was never asked, so it stayed Submitted.

@@ -69,11 +69,18 @@ def _schematron_executables():
 	return _saxon_local.proc, _saxon_local.executables
 
 
+def _load(xml: bytes):
+	"""Never follows entities or links: received documents are written by strangers."""
+	return etree.fromstring(xml, etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False))
+
+
 def validate_xsd(xml: bytes) -> list[Finding]:
 	try:
-		doc = etree.fromstring(xml)
-	except etree.XMLSyntaxError as e:
+		doc = _load(xml)
+	except (etree.XMLSyntaxError, ValueError) as e:
 		return [Finding("xml-syntax", "fatal", str(e))]
+	if doc.getroottree().docinfo.doctype:
+		return [Finding("xml-doctype", "fatal", "The document has a DOCTYPE, which UBL does not allow")]
 	is_credit_note = etree.QName(doc).localname == "CreditNote"
 	schema = _schema(XSD_CREDIT_NOTE if is_credit_note else XSD_INVOICE)
 	if schema.validate(doc):
@@ -82,11 +89,19 @@ def validate_xsd(xml: bytes) -> list[Finding]:
 
 
 def validate_schematron(xml: bytes) -> list[Finding]:
+	from saxonche import PySaxonApiError
+
 	proc, executables = _schematron_executables()
-	node = proc.parse_xml(xml_text=xml.decode("utf-8"))
+	# Through lxml, so a byte order mark or an encoding other than UTF-8 is understood.
+	node = proc.parse_xml(xml_text=etree.tostring(_load(xml), encoding="unicode"))
 	findings = []
 	for executable in executables:
-		svrl = executable.transform_to_string(xdm_node=node)
+		try:
+			svrl = executable.transform_to_string(xdm_node=node)
+		except PySaxonApiError as e:
+			# The published rules stop, instead of reporting, when some amounts are absent.
+			findings.append(Finding("rules-stopped", "fatal", f"The PINT AE rules could not finish: {e}"))
+			continue
 		for failed in etree.fromstring(svrl.encode("utf-8")).iter(
 			f"{SVRL}failed-assert", f"{SVRL}successful-report"
 		):

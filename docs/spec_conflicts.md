@@ -120,10 +120,12 @@ No Schematron rule checks the format; `ibr-175-ae` only checks that the element 
 | `ibr-187-ae` | "The minimum number of digits to be provided should be 'X' in Item classification identifier (ibt-158) and Service accounting code (BTAE-17)." | `true()` | Never fires. The minimum length is not defined anywhere. |
 | `ibr-177-ae` | "Either Seller tax registration identifier (IBT-032) or Seller VAT identifier (IBT-031) MUST be provided" | Fires only when transaction type position 6 (disclosed agent billing) is 1 | The message reads as a general requirement, but it is enforced only for agent billing. |
 | `ibr-055-ae` | "Preceding invoice reference (IBG-03) is must when invoice type code (IBT-003) is 381 or 81 except when the [BTAE-03] Credit note reason code is 'VD'." | Passes only if a VD credit note has **no** `cac:BillingReference` | The message suggests the reference is optional for VD; the test forbids it. The official VD example has none, so the test is likely the intent. |
+| `ibr-128-ae` | The country subdivision of the seller (IBT-039), buyer (IBT-054) and others must be an emirate code when the country is AE. | Not run on the seller's and buyer's address: another rule for the same element comes first, and a Schematron pattern applies only the first match | "Dubai" instead of "DXB" passes validation. The app fills in the code itself; the website in `checker/` reports it separately. |
+| `aligned-ibrp-s-08` and others that compare amounts | The amounts must match. | Stops with an XPath error when `cbc:TaxableAmount` is absent | No report at all. The app records that the rules could not finish and treats the document as invalid. |
 
 **Our interpretation:** validate exactly as the Schematron tests do. Where the message is stricter and it is cheap to comply (as with `ibr-177-ae`), our documents satisfy the message as well.
 
-**Request:** State the intended minimum length for `ibr-187-ae`, confirm the scope of `ibr-177-ae`, and confirm that a VD credit note must not reference an invoice (`ibr-055-ae`).
+**Request:** Run `ibr-128-ae` on every address, make the amount rules cope with an absent amount, state the intended minimum length for `ibr-187-ae`, confirm the scope of `ibr-177-ae`, and confirm that a VD credit note must not reference an invoice (`ibr-055-ae`).
 
 ---
 
