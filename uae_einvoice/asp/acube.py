@@ -236,9 +236,9 @@ class ACubeASPAdapter(BaseASPAdapter):
 
 	def submit(self, xml: bytes, *, uuid: str, document_number: str) -> SubmitResult:
 		resource = _resource_of(xml)
-		existing = self._find_sent(resource, uuid, document_number)
+		existing = self.find_sent(xml, uuid=uuid, document_number=document_number)
 		if existing:
-			return SubmitResult(reference=f"{resource}/{existing['uuid']}", raw={"duplicate": True})
+			return SubmitResult(reference=existing, raw={"duplicate": True})
 
 		try:
 			response = self._request(
@@ -261,16 +261,17 @@ class ACubeASPAdapter(BaseASPAdapter):
 			reference=f"{resource}/{data['uuid']}", raw={"duplicate": False, "status": data.get("status")}
 		)
 
-	def _find_sent(self, resource: str, uuid: str, document_number: str) -> dict | None:
+	def find_sent(self, xml: bytes, *, uuid: str, document_number: str) -> str | None:
 		"""A copy of this document that A-Cube already holds, for example because the answer
 		to an earlier attempt was lost. Rejected copies do not count: they are sent anew."""
+		resource = _resource_of(xml)
 		number_field = NUMBER_FIELD[resource]
 		# The filter also matches part of a number, so compare the whole number here.
 		for row in self._list(resource, {"direction": "outgoing", number_field: document_number}):
 			if row.get(number_field) != document_number or row.get("status") in ("rejected", "draft"):
 				continue
 			if _document_uuid(self._source(f"{resource}/{row['uuid']}")) == uuid.lower():
-				return row
+				return f"{resource}/{row['uuid']}"
 		return None
 
 	def get_status(self, reference: str) -> StatusResult:
@@ -288,7 +289,7 @@ class ACubeASPAdapter(BaseASPAdapter):
 		if status == "accepted":
 			if reporting == "accepted":
 				return StatusResult(
-					reference, ASPStatus.ACCEPTED, ["Accepted by A-Cube and reported to the FTA"], data
+					reference, ASPStatus.ACCEPTED, ["Accepted by A-Cube and reported to the FTA"], data, True
 				)
 			if reporting in ("rejected", "failed"):
 				problem = (
@@ -299,11 +300,13 @@ class ACubeASPAdapter(BaseASPAdapter):
 					ASPStatus.REJECTED,
 					[
 						f"The document was delivered, but its tax report {problem}. "
-						"Do not issue it again; see the document in the A-Cube dashboard or ask A-Cube support"
+						"Do not issue it again; see the document in the A-Cube dashboard or ask A-Cube support. "
+						"Once it is solved, Resend checks the status again without sending a second copy"
 					],
 					data,
+					True,
 				)
-		return StatusResult(reference, ASPStatus.PENDING, [], data)
+		return StatusResult(reference, ASPStatus.PENDING, [], data, status == "accepted")
 
 	def _rejection_reason(self, resource: str, document: str) -> str:
 		"""The document itself carries no reason; it is on the Message Level Status."""

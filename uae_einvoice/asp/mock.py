@@ -107,6 +107,11 @@ class MockASPAdapter(BaseASPAdapter):
 			_state["submissions"][uuid] = reference
 		return SubmitResult(reference=reference, raw={"duplicate": False, "scenario": scenario})
 
+	def find_sent(self, xml: bytes, *, uuid: str, document_number: str) -> str | None:
+		with _lock:
+			reference = _state["submissions"].get(uuid)
+		return None if (reference or "").startswith("MOCK-REJECT-") else reference
+
 	def get_status(self, reference: str) -> StatusResult:
 		if not reference.startswith("MOCK-"):
 			raise ASPRequestError(f"Not a mock reference: {reference}")
@@ -121,7 +126,7 @@ class MockASPAdapter(BaseASPAdapter):
 			delay = float((self.config.options or {}).get("accept_after_seconds", 60))
 			if time.time() < submitted_at + delay:
 				return StatusResult(reference, ASPStatus.PENDING)
-		return StatusResult(reference, ASPStatus.ACCEPTED)
+		return StatusResult(reference, ASPStatus.ACCEPTED, delivered=True)
 
 	def fetch_inbound(self) -> list[InboundDocument]:
 		with _lock:

@@ -23,6 +23,7 @@
   "column_break_asp",
   "asp_reference",
   "asp_status_message",
+  "delivered",
   "section_document",
   "xml_file",
   "xml_sha256",
@@ -159,6 +160,14 @@
    "read_only": 1
   },
   {
+   "default": "0",
+   "description": "The buyer has the document. In production it can then only be reversed with a credit note.",
+   "fieldname": "delivered",
+   "fieldtype": "Check",
+   "label": "Delivered to Buyer",
+   "read_only": 1
+  },
+  {
    "fieldname": "section_document",
    "fieldtype": "Section Break",
    "label": "Document"
@@ -271,7 +280,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-29 22:00:00.000000",
+ "modified": "2026-12-31 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "UAE E-Invoice",
  "name": "UAE E-Invoice Log",

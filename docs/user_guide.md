@@ -321,7 +321,7 @@ The app checks every e-invoice before sending and lists every problem at once. T
 
 After fixing data on a submitted invoice's master records (customer, item, UOM), use **Resend**. If the invoice itself is wrong:
 
-- **Failed or Rejected:** cancel it, amend it and submit the corrected invoice. The amended invoice is sent as a new e-invoice.
+- **Failed or Rejected:** cancel it, amend it and submit the corrected invoice. The amended invoice is sent as a new e-invoice. The app refuses to cancel in two cases: your customer already received the invoice and only the report to the FTA failed (**Delivered to Buyer** is ticked on the log), or an attempt to send it got no answer and your ASP turns out to have it. Click **Resend** to update the status, then create a credit note.
 - **Submitted or Accepted:** it is already with your customer and the tax authority, so the app does not let you cancel it. Create a credit note instead.
 - **Still Queued:** you can cancel it, and it will not be sent.
 

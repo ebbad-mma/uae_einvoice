@@ -227,6 +227,14 @@ class TestNoDuplicates(ACubeTestCase):
 		self.assertEqual((result.reference, result.raw), ("invoices/ac-1", {"duplicate": True}))
 		self.assertEqual(len(self.server.made("POST")), 1)  # only the attempt that timed out
 
+	def test_find_sent_never_sends(self):
+		self.held({})
+		self.server.routes[("GET", "invoices/ac-1/source")] = response(content=document())
+		self.assertEqual(
+			self.adapter().find_sent(document(), uuid=UUID, document_number="SINV-1"), "invoices/ac-1"
+		)
+		self.assertEqual(self.server.made("POST"), [])
+
 	def test_same_number_from_another_system(self):
 		self.held({})
 		self.server.routes[("GET", "invoices/ac-1/source")] = response(content=document(uuid="other"))
@@ -256,6 +264,7 @@ class TestStatus(ACubeTestCase):
 			result = self.status("accepted", reporting)
 			self.assertEqual(result.status, ASPStatus.REJECTED)
 			self.assertIn("FTA", result.messages[0])
+			self.assertTrue(result.delivered)  # the buyer has it, so it cannot be cancelled
 
 	def test_rejection_reason(self):
 		self.server.routes[("GET", "mls")] = response(body=[{"mlsCode": "RE", "reason": "Unknown buyer"}])
@@ -268,7 +277,7 @@ class TestStatus(ACubeTestCase):
 		for answer in (response(body=[]), response(500, {})):
 			self.server.routes[("GET", "mls")] = answer
 			result = self.status("rejected")
-			self.assertEqual(result.status, ASPStatus.REJECTED)
+			self.assertEqual((result.status, result.delivered), (ASPStatus.REJECTED, False))
 			self.assertTrue(result.messages[0])
 
 	def test_foreign_reference(self):

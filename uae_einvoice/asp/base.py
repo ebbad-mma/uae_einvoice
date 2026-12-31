@@ -71,6 +71,8 @@ class StatusResult:
 	status: ASPStatus
 	messages: list[str] = field(default_factory=list)
 	raw: dict = field(default_factory=dict)
+	# The buyer has the document, also when a later step such as tax reporting failed.
+	delivered: bool = False
 
 
 @dataclass(frozen=True)
@@ -120,6 +122,12 @@ class BaseASPAdapter(ABC):
 	def submit(self, xml: bytes, *, uuid: str, document_number: str) -> SubmitResult:
 		"""Send one PINT AE invoice or credit note. ``uuid`` is BTAE-07 and is stable
 		across retries, so adapters can pass it as an idempotency key."""
+
+	def find_sent(self, xml: bytes, *, uuid: str, document_number: str) -> str | None:
+		"""Reference of a copy the ASP already holds, for example because its answer to submit()
+		was lost. Used before a document that may have been sent is cancelled. Rejected copies
+		do not count. The default, None, is for ASPs that cannot look this up."""
+		return None
 
 	@abstractmethod
 	def get_status(self, reference: str) -> StatusResult:

@@ -79,7 +79,7 @@ def get_status(sales_invoice: str) -> dict:
 		)
 		info.update(log=si.uae_einvoice_log, **log)
 		info["has_xml"] = bool(log.xml_file)
-		info["can_resend"] = is_manager and si.docstatus == 1 and can_resend(log)
+		info["can_resend"] = is_manager and si.docstatus == 1 and can_resend(log) and jobs.is_applicable(si)
 	elif si.docstatus == 1 and si.get("uae_einvoice_status") != "Not Applicable":
 		# Submitted before e-invoicing was enabled, or queueing failed.
 		info["can_send"] = is_manager and jobs.is_applicable(si)
@@ -94,8 +94,11 @@ def resend(sales_invoice: str) -> str:
 	si = _invoice(sales_invoice)
 	if si.docstatus != 1:
 		frappe.throw(_("Only submitted invoices can be sent."))
+	if not jobs.is_applicable(si):
+		frappe.throw(_("E-invoicing does not apply to this invoice (check Settings and the customer)."))
 	if si.uae_einvoice_log:
-		log = frappe.get_doc(LOG, si.uae_einvoice_log)
+		# Locked, so that a second click or a running job is seen here.
+		log = frappe.get_doc(LOG, si.uae_einvoice_log, for_update=True)
 		if not can_resend(log):
 			frappe.throw(
 				_("This e-invoice is {0}; only failed or rejected e-invoices can be resent.").format(
@@ -110,6 +113,8 @@ def resend(sales_invoice: str) -> str:
 			error_message=None,
 			environment=settings.environment,
 			asp_adapter=settings.asp_adapter,
+			# What the sandbox delivered was never issued.
+			delivered=log.delivered if log.environment == settings.environment else 0,
 		)
 		log.add_comment("Info", _("Resent by {0}").format(frappe.session.user))
 		jobs.enqueue(log.name)

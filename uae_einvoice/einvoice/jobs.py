@@ -125,13 +125,14 @@ def before_cancel(doc, method=None):
 	log = frappe.db.get_value(
 		LOG,
 		{"direction": "Outbound", "reference_doctype": doc.doctype, "reference_name": doc.name},
-		["name", "status", "environment"],
+		["name", "status", "environment", "delivered"],
 		as_dict=True,
 		for_update=True,
 	)
 	if not log:
 		return
-	if log.status in ("Submitted", "Accepted") and log.environment == "Production":
+	issued = log.status in ("Submitted", "Accepted") or log.delivered
+	if issued and log.environment == "Production":
 		frappe.throw(
 			_(
 				"This invoice was already issued as a UAE e-invoice, so it cannot be cancelled. "
@@ -139,8 +140,50 @@ def before_cancel(doc, method=None):
 			),
 			title=_("E-invoice already issued"),
 		)
-	frappe.get_doc(LOG, log.name).set_status("Cancelled", next_retry_at=None)
+	log = frappe.get_doc(LOG, log.name)
+	if log.environment == "Production" and log.status in ("Queued", "Failed"):
+		check_not_sent(log, doc.name)
+	log.set_status("Cancelled", next_retry_at=None)
 	doc.uae_einvoice_status = "Cancelled"  # cancelling saves the whole document after this
+
+
+def check_not_sent(log, document_number: str):
+	"""A timeout does not tell whether the ASP stored the document. Ask before cancelling."""
+	settings = frappe.get_cached_doc(SETTINGS)
+	xml = _stored_xml(log) if log.validation_passed else None
+	if not xml or (settings.asp_adapter, settings.environment) != (log.asp_adapter, log.environment):
+		return  # it never got as far as sending, or the ASP that would know is no longer set up
+	try:
+		adapter = get_adapter(settings)
+		adapter.authenticate()
+		reference = adapter.find_sent(xml, uuid=log.uuid, document_number=document_number)
+	except ASPError as e:
+		frappe.throw(
+			_(
+				"An attempt was made to send this e-invoice, and it could not be checked whether your ASP "
+				"has it: {0}. Try to cancel again later."
+			).format(frappe.utils.escape_html(str(e))),
+			title=_("E-invoice may have been issued"),
+		)
+	if reference:
+		frappe.throw(
+			_(
+				"Your ASP already has this e-invoice, although its answer did not arrive, so it cannot be "
+				"cancelled. Its status is updated at the next attempt or when you click Resend. Then "
+				"create a credit note (Create > Return / Credit Note)."
+			),
+			title=_("E-invoice already issued"),
+		)
+
+
+def _stored_xml(log) -> bytes | None:
+	name = log.xml_file and frappe.db.get_value(
+		"File", {"file_url": log.xml_file, "attached_to_doctype": LOG, "attached_to_name": log.name}
+	)
+	if not name:
+		return None
+	content = frappe.get_doc("File", name).get_content()
+	return content.encode("utf-8") if isinstance(content, str) else content
 
 
 def enqueue(log_name: str):
@@ -187,6 +230,8 @@ def _process_log(log_name: str):
 		return
 	log = frappe.get_doc(LOG, log_name)
 	settings = frappe.get_cached_doc(SETTINGS)
+	if not settings.enabled:
+		return  # still Queued: it goes out if e-invoicing is switched on again
 	if log.environment != settings.environment:
 		# Never let a test document out for real because it was still waiting for a retry.
 		log.set_status(
@@ -223,6 +268,8 @@ def _process_log(log_name: str):
 
 	log.set_status(
 		"Submitted",
+		# The ASP in Settings may have changed while this waited; polling goes by this name.
+		asp_adapter=settings.asp_adapter,
 		asp_reference=result.reference,
 		asp_status_message=_("Submitted to the ASP"),
 		error_message=None,
@@ -387,10 +434,25 @@ def poll_log(adapter, name: str):
 		# One bad log must not stop the others from being polled.
 		frappe.log_error(title=f"UAE e-invoice: status poll failed for {name}")
 		return
-	apply_status(log, result)
+	try:
+		# The question took a while. Lock in the same order as before_cancel, and drop the
+		# answer when the document was cancelled, resent or updated in the meantime.
+		frappe.db.get_value(log.reference_doctype, log.reference_name, "name", for_update=True)
+		now = frappe.db.get_value(LOG, name, ["status", "asp_reference"], for_update=True)
+		if now == ("Submitted", log.asp_reference):
+			apply_status(log, result)
+		_commit()  # keep no locks during the next lookup: they would block payments
+	except (frappe.QueryDeadlockError, frappe.QueryTimeoutError):
+		frappe.db.rollback()  # someone is working on this invoice; the next poll tries again
+
+
+def _commit():
+	frappe.db.commit()  # nosemgrep: background job, one document at a time
 
 
 def apply_status(log, result):
+	if result.delivered:
+		log.db_set("delivered", 1)
 	if result.status == ASPStatus.ACCEPTED:
 		log.set_status("Accepted", "; ".join(result.messages) or _("Accepted"))
 	elif result.status == ASPStatus.REJECTED:

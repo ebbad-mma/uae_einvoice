@@ -28,6 +28,9 @@ class JobsTestCase(TestCase):
 		patcher = patch.object(jobs.frappe, "enqueue")
 		self.enqueue = patcher.start()
 		self.addCleanup(patcher.stop)
+		commit = patch.object(jobs, "_commit")  # keep the test's data out of the database
+		commit.start()
+		self.addCleanup(commit.stop)
 		self.addCleanup(self.configure, enabled=0)
 
 	def configure(self, **values):
