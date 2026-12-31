@@ -444,15 +444,15 @@ class Matcher:
 			rate = flt(line.net_amount) / flt(line.quantity)  # the line has its own discount or charge
 		row = {
 			"item_code": item_code,
-			"item_name": line.name or None,
+			"item_name": (line.name or "")[:140] or None,  # the longest ERPNext takes
 			"description": line.description or line.name,
 			"qty": flt(line.quantity) * sign,
 			"rate": rate,
 			"uom": uom,
-			"item_tax_template": self.match_tax_template(line),
+			"item_tax_template": self.match_tax_template(line, item_code),
 		}
 		if how == "fallback":
-			row["item_name"] = (line.name or item_code)[:140]
+			row["item_name"] = row["item_name"] or item_code
 		return {k: v for k, v in row.items() if v is not None}
 
 	def match_item(self, line) -> tuple[str | None, str]:
@@ -475,6 +475,11 @@ class Matcher:
 			uoms = frappe.get_all("UOM", filters={"uae_unece_code": line.unit_code}, pluck="name")
 			if len(uoms) == 1:
 				return uoms[0]
+			# Several units can share a code (Nos, Pcs): the item's own unit settles it.
+			own = frappe.get_cached_value("Item", item_code, ["purchase_uom", "stock_uom"])
+			for uom in own:
+				if uom in uoms:
+					return uom
 		self.flag(
 			_("Line {0} ({1}): unit code {2} has no matching UOM; the item's default unit was used.").format(
 				line.id, line.name, line.unit_code or "-"
@@ -482,13 +487,19 @@ class Matcher:
 		)
 		return None
 
-	def match_tax_template(self, line) -> str | None:
+	def match_tax_template(self, line, item_code: str) -> str | None:
 		category = line.category
 		templates = frappe.get_all(
 			"Item Tax Template",
 			filters={"company": self.company, "uae_vat_category": category.code, "disabled": 0},
 			pluck="name",
 		)
+		# Those the item lists first: ERPNext allows no others on it.
+		item_group = frappe.get_cached_value("Item", item_code, "item_group")
+		allowed = frappe.get_all(
+			"Item Tax", filters={"parent": ["in", [item_code, item_group]]}, pluck="item_tax_template"
+		)
+		templates.sort(key=lambda name: name not in allowed)
 		for name in templates:
 			rates = {
 				flt(r.tax_rate)

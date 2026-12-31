@@ -315,6 +315,31 @@ class TestInbound(TestCase):
 			self.assertEqual(log.status, "Draft Created", log.review_notes)
 			self.assertEqual((pi.due_date, pi.payment_schedule[0].due_date), (inv.due_date, inv.due_date))
 
+	def test_long_item_name(self):
+		inv = document([line(w.SUPPLIER_PART_NO, "Very long name " * 15, 1, 100)])
+		log, pi = self.receive(inv)
+		self.assertEqual(log.status, "Draft Created", log.review_notes)
+		self.assertEqual(len(pi.items[0].item_name), 140)
+
+	def test_two_units_with_the_same_code(self):
+		"""The item's own unit settles which one is meant."""
+		frappe.get_doc(
+			{"doctype": "UOM", "uom_name": frappe.generate_hash(length=8), "uae_unece_code": "H87"}
+		).insert()
+		log, pi = self.receive(document([line(w.SUPPLIER_PART_NO, "Goods", 1, 100)]))
+		self.assertEqual(log.status, "Draft Created", log.review_notes)
+		self.assertEqual(pi.items[0].uom, "Nos")
+
+	def test_two_tax_templates_with_the_same_category(self):
+		"""The one the item allows is used, without a note."""
+		own = frappe.get_doc("Item Tax Template", w.TEMPLATE["S"])
+		other = frappe.copy_doc(own)
+		other.title = "AAA " + frappe.generate_hash(length=6)
+		other.insert()
+		log, pi = self.receive(document([line(w.SUPPLIER_PART_NO, "Goods", 1, 100)]))
+		self.assertEqual(log.status, "Draft Created", log.review_notes)
+		self.assertEqual(pi.items[0].item_tax_template, own.name)
+
 	def test_unreadable_document_fails(self):
 		name = inbound.receive("IN-BROKEN", b"<not-ubl/>")
 		inbound.process_inbound(name)
