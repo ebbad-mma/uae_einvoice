@@ -396,7 +396,8 @@ def poll_statuses():
 			"asp_adapter": settings.asp_adapter,
 		},
 		pluck="name",
-		order_by="submitted_at asc",
+		# Longest unasked first: documents that stay undecided must not keep others out of the batch.
+		order_by="last_status_at asc",
 		limit=POLL_BATCH,
 	)
 	if not names:
@@ -429,10 +430,12 @@ def poll_log(adapter, name: str):
 	try:
 		result = adapter.get_status(log.asp_reference)
 	except ASPError:
+		_asked(name)
 		return  # try again on the next poll
 	except Exception:
 		# One bad log must not stop the others from being polled.
 		frappe.log_error(title=f"UAE e-invoice: status poll failed for {name}")
+		_asked(name)
 		return
 	try:
 		# The question took a while. Lock in the same order as before_cancel, and drop the
@@ -444,6 +447,12 @@ def poll_log(adapter, name: str):
 		_commit()  # keep no locks during the next lookup: they would block payments
 	except (frappe.QueryDeadlockError, frappe.QueryTimeoutError):
 		frappe.db.rollback()  # someone is working on this invoice; the next poll tries again
+
+
+def _asked(name: str):
+	"""No answer about this one: let the others go first in the next batch."""
+	frappe.db.set_value(LOG, name, "last_status_at", now_datetime(), update_modified=False)
+	_commit()
 
 
 def _commit():

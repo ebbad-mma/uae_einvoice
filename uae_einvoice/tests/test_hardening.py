@@ -126,6 +126,25 @@ class TestPolling(HardeningTestCase):
 			jobs.poll_statuses()
 		self.assertEqual(self.log_of(si).status, "Cancelled")
 
+	def test_waiting_documents_do_not_starve_the_others(self):
+		"""Documents that never get a final answer (an unknown buyer) must not fill every batch."""
+		invoices = [self.submit() for _ in range(3)]
+		for si in invoices:
+			self.run_job(si)
+		asked = []
+
+		def get_status(_self, reference):
+			asked.append(reference)
+			if len(asked) % 2:
+				raise ASPTimeout("no answer")  # an error counts as asked, too
+			return StatusResult(reference, ASPStatus.PENDING)
+
+		references = {self.log_of(si).asp_reference for si in invoices}
+		with patch.object(MockASPAdapter, "get_status", get_status), patch.object(jobs, "POLL_BATCH", 1):
+			for _ in range(3 + frappe.db.count(jobs.LOG, {"status": "Submitted"}) - len(invoices)):
+				jobs.poll_statuses()
+		self.assertLessEqual(references, set(asked))
+
 	def test_locks_are_released_after_each_document(self):
 		"""200 slow lookups in one transaction would block payments on the first invoices."""
 		for _i in range(3):
