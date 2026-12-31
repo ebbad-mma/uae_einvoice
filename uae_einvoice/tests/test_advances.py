@@ -255,7 +255,7 @@ class TestAdvanceControls(AdvanceTestCase):
 
 
 class TestAdvanceFromSalesOrder(AdvanceTestCase):
-	def order(self):
+	def order(self, inclusive=False):
 		so = frappe.get_doc(
 			{
 				"doctype": "Sales Order",
@@ -273,6 +273,9 @@ class TestAdvanceFromSalesOrder(AdvanceTestCase):
 		)
 		so.set_taxes()
 		so.insert()
+		if inclusive:
+			so.taxes[0].included_in_print_rate = 1
+			so.save()
 		so.submit()
 		return so
 
@@ -316,6 +319,21 @@ class TestAdvanceFromSalesOrder(AdvanceTestCase):
 		self.assertEqual(inv.tax_amount, D("210.00"))
 		so.reload()
 		self.assertEqual(so.per_billed, 100)
+
+	def test_order_with_prices_including_vat(self):
+		"""The advance is a percentage of the net order total; VAT comes on top of it."""
+		template_row = {"parent": w.TAXES_TEMPLATE}
+		frappe.db.set_value("Sales Taxes and Charges", template_row, "included_in_print_rate", 1)
+		self.addCleanup(
+			frappe.db.set_value, "Sales Taxes and Charges", template_row, "included_in_print_rate", 0
+		)
+		so = self.order(inclusive=True)
+		adv = frappe.get_doc(advances.make_advance_invoice(so.name, 30))
+		adv.uae_einvoice_uuid = frappe.generate_hash()
+		adv.insert()
+		self.assertAlmostEqual(adv.net_total, so.net_total * 0.3, 1)
+		self.assertAlmostEqual(adv.grand_total, so.grand_total * 0.3, 1)
+		self.assert_valid(build(adv))
 
 	def test_more_than_the_order_is_refused(self):
 		so = self.order()

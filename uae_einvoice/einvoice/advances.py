@@ -377,6 +377,8 @@ def make_advance_invoice(sales_order: str, percent: float) -> dict:
 	invoice.run_method("set_missing_values")
 	if not invoice.get("taxes"):
 		invoice.set_taxes()
+	for tax in invoice.get("taxes") or []:
+		tax.included_in_print_rate = 0  # the amounts above are net, also when the order's prices are not
 	invoice.run_method("calculate_taxes_and_totals")
 	return invoice.as_dict()
 
