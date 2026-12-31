@@ -1,0 +1,70 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["checker/**", "docs/**", "**.md"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: ERPNext ${{ matrix.version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { version: 15, python: "3.12", node: 18 }
+          - { version: 16, python: "3.14", node: 24 }
+    services:
+      mariadb:
+        image: mariadb:11.8
+        env:
+          MARIADB_ROOT_PASSWORD: root
+        ports: ["3306:3306"]
+        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=5s --health-timeout=5s --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: uae_einvoice
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Install system packages
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq redis-server mariadb-client libcups2-dev
+          sudo systemctl stop redis-server
+          npm install --global yarn
+          pip install frappe-bench
+      - name: Install Frappe, ERPNext and the app
+        run: |
+          bench init bench --frappe-branch version-${{ matrix.version }} --python "$(which python)" --skip-assets --no-backups
+          cd bench
+          bench get-app erpnext --branch version-${{ matrix.version }} --skip-assets
+          bench get-app "$GITHUB_WORKSPACE/uae_einvoice" --skip-assets
+      - name: Create the test site
+        working-directory: bench
+        run: |
+          redis-server config/redis_cache.conf --daemonize yes
+          redis-server config/redis_queue.conf --daemonize yes
+          bench set-config -g db_host 127.0.0.1
+          bench new-site test.localhost --db-root-username root --db-root-password root \
+            --admin-password admin --mariadb-user-host-login-scope='%' \
+            --install-app erpnext --install-app uae_einvoice
+          bench --site test.localhost set-config allow_tests true
+      - name: Run the tests
+        working-directory: bench
+        run: bench --site test.localhost run-tests --app uae_einvoice
