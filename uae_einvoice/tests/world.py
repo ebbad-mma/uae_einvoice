@@ -46,7 +46,26 @@ def ensure(doctype: str, name: str, values: dict):
 	return frappe.get_doc({"doctype": doctype, **values}).insert(ignore_permissions=True)
 
 
+def ensure_fiscal_year():
+	"""The test site is set up once, but the tests must also pass in the years after that."""
+	from frappe.utils import getdate
+
+	year = getdate().year
+	if not frappe.db.exists(
+		"Fiscal Year", {"year_start_date": ["<=", getdate()], "year_end_date": [">=", getdate()]}
+	):
+		frappe.get_doc(
+			{
+				"doctype": "Fiscal Year",
+				"year": str(year),
+				"year_start_date": f"{year}-01-01",
+				"year_end_date": f"{year}-12-31",
+			}
+		).insert()
+
+
 def setup_world():
+	ensure_fiscal_year()
 	company = frappe.get_doc("Company", COMPANY)
 	company.update(
 		{
