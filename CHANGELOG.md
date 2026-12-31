@@ -45,6 +45,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The draft of a received e-invoice could not be deleted. After deleting it, **Reprocess** creates a new one.
 - A discount on the total of a received credit note was added instead of subtracted.
 - The due date on a received e-invoice was replaced by the supplier's payment terms in ERPNext.
+- Invoices with a line typed without an Item, and price reductions entered as quantity 0 on a credit note, could not be sent.
 
 ### Changed
 - Exports follow the MoF guidelines V2.1: a customer outside the UAE is no longer enough. The delivery must not be in the UAE and a line must be zero rated, or the user ticks **Export** or the new **Not an Export**. The reason is shown with the invoice type.

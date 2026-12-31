@@ -330,7 +330,10 @@ class Mapper:
 			if row.get("uae_advance_invoice"):
 				deductions.append((category, dec(row.net_amount) * -s, line_vat[row.name][0] * -s))
 				continue
-			item = frappe.get_cached_doc("Item", row.item_code)
+			# ERPNext accepts a line typed without an Item; what only the Item knows is then absent.
+			item = frappe.get_cached_doc("Item", row.item_code) if row.item_code else frappe._dict()
+			# On a credit note ERPNext reads quantity 0 as a price reduction: the amount is the rate.
+			quantity = dec(row.qty) * s or Decimal(1 if si.is_return else 0)
 
 			line_discount = Decimal(0)
 			if inclusive:
@@ -345,7 +348,7 @@ class Mapper:
 					categories.setdefault((category.code, category.percent), category)
 					discount_by_category[(category.code, category.percent)] += discount
 
-			exact_price = price_for_amount(net_price, dec(row.qty) * s, money(net_amount))
+			exact_price = price_for_amount(net_price, quantity, money(net_amount))
 			gross, net_price = max(gross, exact_price), exact_price
 			if inclusive:
 				gross = net_price
@@ -354,7 +357,7 @@ class Mapper:
 			lines.append(
 				Line(
 					id=str(row.idx),
-					quantity=dec(row.qty) * s,
+					quantity=quantity,
 					unit_code=self.unit_code(row),
 					net_amount=money(net_amount) - line_discount,
 					allowance=line_discount or None,
@@ -367,7 +370,7 @@ class Mapper:
 					price_discount=gross - net_price,
 					amount_aed=to_aed(dec(row.net_amount) * s + vat_doc, si.conversion_rate),
 					vat_aed=vat_aed,
-					seller_item_id=row.item_code,
+					seller_item_id=row.item_code or None,
 					gtin=find_gtin(item.get("barcodes")),
 					hs_code=item.get("customs_tariff_number") or None,
 					item_type="G"
@@ -514,7 +517,7 @@ class Mapper:
 			self.error(
 				_(
 					"Row {0} ({1}): no UAE VAT category. Set it on the Item Tax Template or the taxes template."
-				).format(row.idx, row.item_code)
+				).format(row.idx, row.item_code or row.item_name)
 			)
 			code = "S"
 		percent = {"S": UAE_STANDARD_RATE, "AE": UAE_STANDARD_RATE, "Z": Decimal(0)}.get(code)
@@ -541,7 +544,7 @@ class Mapper:
 						"with 0% to the template, or use one VAT account for all categories."
 					).format(
 						row.idx,
-						frappe.bold(row.item_code),
+						frappe.bold(row.item_code or row.item_name),
 						ZERO_VAT_CATEGORIES[code],
 						money(abs(dec(lt.amount))),
 						tax.idx if tax else "?",
@@ -555,7 +558,7 @@ class Mapper:
 			if rate != UAE_STANDARD_RATE:
 				self.error(
 					_("Row {0} ({1}) is standard rated but is charged {2}% VAT instead of 5%.").format(
-						row.idx, frappe.bold(row.item_code), rate
+						row.idx, frappe.bold(row.item_code or row.item_name), rate
 					)
 				)
 
@@ -588,12 +591,12 @@ class Mapper:
 				self.error(
 					_(
 						"Row {0}: reverse-charge item {1} has no GTIN barcode. Add it on the Item, under Inventory > Barcodes."
-					).format(row.idx, frappe.bold(row.item_code))
+					).format(row.idx, frappe.bold(row.item_code or row.item_name))
 				)
 			if not line.rcm_goods_type:
 				self.error(
 					_("Row {0}: reverse-charge item {1} needs a Reverse Charge Goods Type.").format(
-						row.idx, frappe.bold(row.item_code)
+						row.idx, frappe.bold(row.item_code or row.item_name)
 					)
 				)
 

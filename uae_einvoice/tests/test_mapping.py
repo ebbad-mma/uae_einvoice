@@ -83,6 +83,40 @@ class TestTaxInvoices(MappingTestCase):
 		# 62.50 x 5% = 3.125: rounded with the site's rounding method, like ERPNext's own total.
 		self.assertEqual(sum(line.vat_aed for line in inv.lines), D(str(si.base_total_taxes_and_charges)))
 
+	def without_item(self, row, **values):
+		"""A line typed by hand, as ERPNext allows."""
+		return row.update(
+			{
+				"item_code": None,
+				"item_name": "Consulting",
+				"description": "Consulting",
+				"income_account": frappe.db.get_value("Company", w.COMPANY, "default_income_account"),
+				**values,
+			}
+		)
+
+	def test_line_without_an_item(self):
+		si = w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_SERVICE, 2, 50), (w.ITEM_GOODS, 1, 100)], submit=False)
+		self.without_item(si.items[0])
+		si.save()
+		si.submit()
+		inv = build(si)
+		self.assert_valid(inv)
+		self.assertEqual((inv.lines[0].name, inv.lines[0].seller_item_id), ("Consulting", None))
+		self.assertEqual((inv.lines[0].net_amount, inv.tax_amount), (D("100.00"), D("10.00")))
+
+	def test_price_reduction_with_quantity_zero(self):
+		original = w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_SERVICE, 2, 100)])
+		cn = w.make_return(original, submit=False)
+		self.without_item(cn.items[0], qty=0, rate=20, price_list_rate=20, sales_invoice_item=None)
+		cn.save()
+		cn.submit()
+		self.assertEqual(cn.net_total, -20)
+		inv = build(cn)
+		self.assert_valid(inv)
+		self.assertEqual((inv.lines[0].quantity, inv.lines[0].net_amount), (D(1), D("20.00")))
+		self.assertEqual(inv.tax_amount, D("1.00"))
+
 	def test_zero_rated(self):
 		inv = build(w.make_invoice(w.CUSTOMER_ONBOARDED, [("_UAE Item Z", 2, 500)]))
 		self.assert_valid(inv, "zero_rated")
