@@ -198,7 +198,7 @@ Each company must first be onboarded as a legal entity in the same A-Cube enviro
 - Key: `X-ACube-Token` (do not leave it empty: A-Cube's default key does not work with ERPNext)
 - Token: the same text as **Webhook Token** in the settings
 
-An e-invoice becomes **Accepted** only when the customer's provider has accepted it **and** A-Cube has reported it to the FTA. Until both are done it stays **Submitted**. Received e-invoices are looked up for the last 30 days; to go further back, set `{"inbound_lookback_days": 90}` in Adapter Options.
+An e-invoice becomes **Accepted** only when the customer's provider has accepted it **and** A-Cube has reported it to the FTA. Until both are done it stays **Submitted**. A-Cube reports no change when only the tax report is finished, so even with webhooks an accepted e-invoice can stay **Submitted** for up to 5 minutes more. Received e-invoices are looked up for the last 30 days; to go further back, set `{"inbound_lookback_days": 90}` in Adapter Options.
 
 ### 6.2 Switch it on
 

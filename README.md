@@ -14,7 +14,7 @@ A Frappe app that makes ERPNext compliant with the UAE e-invoicing mandate. It:
 
 Supports Frappe/ERPNext v15 and v16. See `CHANGELOG.md` for what is included.
 
-**Status:** tested with invoices, credit notes and received documents on the sandbox of A-Cube, an accredited provider. Not yet used by a live company, so start on a copy of your site.
+**Status:** tested with invoices, credit notes, received documents and webhooks on the sandbox of A-Cube, an accredited provider. Not yet used by a live company, so start on a copy of your site.
 
 ## Installation
 
