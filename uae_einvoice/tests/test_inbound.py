@@ -1,16 +1,18 @@
 """Inbound: received PINT AE documents -> draft Purchase Invoices, never submitted."""
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal as D
 from unittest.mock import patch
 
 import frappe
 
+from uae_einvoice.asp.base import ASPTimeout
 from uae_einvoice.asp.mock import queue_inbound, reset_mock_state
 from uae_einvoice.compat import get_test_case_class
 from uae_einvoice.einvoice import api, inbound
 from uae_einvoice.einvoice.model import (
 	Address,
+	AllowanceCharge,
 	EInvoice,
 	Line,
 	Party,
@@ -273,6 +275,46 @@ class TestInbound(TestCase):
 		self.assertEqual(pi.items[0].qty, -1)
 		self.assertEqual(pi.grand_total, -105)
 
+	def test_credit_note_with_a_discount_on_the_total(self):
+		cn = document([line(w.SUPPLIER_PART_NO, "Goods", 1, 100)], type_code="381")
+		cn.allowances_charges = [AllowanceCharge(False, D("10.00"), S5, reason="Discount", reason_code="95")]
+		cn.subtotals = [TaxSubtotal(D("90.00"), D("4.50"), S5)]
+		cn.tax_amount = D("4.50")
+		cn.totals = Totals(
+			line_extension=D("100.00"),
+			tax_exclusive=D("90.00"),
+			tax_inclusive=D("94.50"),
+			payable=D("94.50"),
+			allowance_total=D("10.00"),
+		)
+		cn.total_incl_vat_aed = D("94.50")
+		_, pi = self.receive(cn, must_be_valid=False)
+		self.assertEqual((pi.net_total, pi.grand_total), (-90, -94.5))
+
+	def test_invoice_that_arrives_after_its_due_date(self):
+		inv = document([line(w.SUPPLIER_PART_NO, "Goods", 1, 100)])
+		inv.issue_date, inv.due_date = date.today() - timedelta(40), date.today() - timedelta(10)
+		log, pi = self.receive(inv, must_be_valid=False)
+		self.assertEqual(log.status, "Draft Created", log.review_notes)
+		self.assertEqual(pi.due_date, inv.due_date)
+
+	def test_due_date_on_the_document_wins_over_the_payment_terms(self):
+		terms = frappe.get_doc(
+			{
+				"doctype": "Payment Terms Template",
+				"template_name": frappe.generate_hash(length=8),
+				"terms": [{"invoice_portion": 100, "credit_days": 30, "due_date_based_on": "Day(s) after invoice date"}],
+			}
+		).insert()
+		frappe.db.set_value("Supplier", w.SUPPLIER, "payment_terms", terms.name)
+		self.addCleanup(frappe.db.set_value, "Supplier", w.SUPPLIER, "payment_terms", None)
+		for days in (10, 60):
+			inv = document([line(w.SUPPLIER_PART_NO, "Goods", 1, 100)])
+			inv.due_date = date.today() + timedelta(days)
+			log, pi = self.receive(inv)
+			self.assertEqual(log.status, "Draft Created", log.review_notes)
+			self.assertEqual((pi.due_date, pi.payment_schedule[0].due_date), (inv.due_date, inv.due_date))
+
 	def test_unreadable_document_fails(self):
 		name = inbound.receive("IN-BROKEN", b"<not-ubl/>")
 		inbound.process_inbound(name)
@@ -315,6 +357,36 @@ class TestInbound(TestCase):
 		self.assertEqual(log.status, "Needs Review")
 		self.assertIn("Set an expense account", log.review_notes)
 		self.assertEqual(api.reprocess_inbound(log.name), "Draft Created")
+
+	def test_document_left_unprocessed_is_picked_up(self):
+		"""The worker stopped between storing a document and processing it. The ASP does not send
+		it again, so the next pull has to finish it."""
+		xml = to_xml(document([line(w.SUPPLIER_PART_NO, "Goods", 1, 100)]))
+		name = inbound.receive("MOCK-IN-LEFT", xml)
+		self.assertEqual(frappe.db.get_value(LOG, name, "status"), "Received")
+		with patch.object(inbound.frappe.db, "commit"):
+			inbound.pull_inbound()
+		self.assertEqual(frappe.db.get_value(LOG, name, "status"), "Draft Created")
+
+	def test_left_document_is_picked_up_when_the_asp_is_down(self):
+		name = inbound.receive("MOCK-IN-LEFT", to_xml(document([line(w.SUPPLIER_PART_NO, "Goods", 1, 100)])))
+		with (
+			patch.object(inbound.frappe.db, "commit"),
+			patch("uae_einvoice.asp.mock.MockASPAdapter.fetch_inbound", side_effect=ASPTimeout("down")),
+		):
+			inbound.pull_inbound()
+		self.assertEqual(frappe.db.get_value(LOG, name, "status"), "Draft Created")
+
+	def test_deleted_draft_can_be_created_again(self):
+		log, pi = self.receive(document([line(w.SUPPLIER_PART_NO, "Goods", 1, 100)]))
+		self.assertRaisesRegex(frappe.ValidationError, "Delete it first", api.reprocess_inbound, log.name)
+		frappe.delete_doc("Purchase Invoice", pi.name)
+		log.reload()
+		self.assertEqual((log.status, log.reference_name), ("Needs Review", None))
+		self.assertIn(pi.name, log.review_notes)
+		self.assertEqual(api.reprocess_inbound(log.name), "Draft Created")
+		log.reload()
+		self.assertTrue(frappe.db.exists("Purchase Invoice", log.reference_name))
 
 	def test_unreadable_numbers_do_not_crash(self):
 		xml = to_xml(document([line(w.SUPPLIER_PART_NO, "Goods", 1, 100)]))

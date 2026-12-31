@@ -278,6 +278,10 @@ Everything that could not be matched is listed in **E-Invoice Review Notes** on 
 
 > **About VAT on received invoices.** ERPNext only lets an item use the Item Tax Templates listed on that item. If a supplier invoices an item as zero rated but your item only has the standard-rated template, ERPNext uses the standard template and the draft charges 5%. The draft is flagged ("item X only allows template Y" and "VAT differs"). Add the zero-rated template to the item, or correct the draft before submitting.
 
+The due date is the one on the e-invoice, even if the supplier has other payment terms in ERPNext.
+
+To start over, delete the draft and click **Reprocess** on the log: a new draft is made from the same e-invoice.
+
 To compare a draft with what the supplier actually sent, use **Print received e-invoice** on the draft.
 
 ---

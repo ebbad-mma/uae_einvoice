@@ -83,6 +83,7 @@ doc_events = {
 		],
 		"on_cancel": "uae_einvoice.einvoice.advances.check_balances",
 	},
+	"Purchase Invoice": {"on_trash": "uae_einvoice.einvoice.inbound.release_draft"},
 	"Sales Order": {"validate": "uae_einvoice.einvoice.advances.check_negative_rates"},
 	"Delivery Note": {"validate": "uae_einvoice.einvoice.advances.check_negative_rates"},
 }

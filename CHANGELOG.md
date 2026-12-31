@@ -39,6 +39,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Descriptions showed `&amp;` for "&", and pasted control characters stopped an invoice.
 - Received e-invoices: one that ERPNext refused as a draft stayed at Received and could not be reprocessed; unreadable numbers and over-long values stopped the import; documents with a DOCTYPE are refused.
 - A duplicate background job for an invoice that is being sent ended with a database error.
+- A received e-invoice stayed at Received for good if the worker stopped just after storing it. The next pull now creates its draft, also while the ASP is down.
+- More than 200 e-invoices waiting for a final answer kept newer ones from having their status checked.
+- An advance invoice for an order with prices including VAT came out about 5% too low.
+- The draft of a received e-invoice could not be deleted. After deleting it, **Reprocess** creates a new one.
+- A discount on the total of a received credit note was added instead of subtracted.
+- The due date on a received e-invoice was replaced by the supplier's payment terms in ERPNext.
 
 ### Changed
 - Exports follow the MoF guidelines V2.1: a customer outside the UAE is no longer enough. The delivery must not be in the UAE and a line must be zero rated, or the user ticks **Export** or the new **Not an Export**. The reason is shown with the invoice type.

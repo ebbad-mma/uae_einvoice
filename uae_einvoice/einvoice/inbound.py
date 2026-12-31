@@ -54,12 +54,12 @@ def _pull_inbound():
 	if not settings.enabled or not settings.pull_inbound:
 		return
 	adapter = get_adapter(settings)
+	documents = []
 	try:
 		adapter.authenticate()
 		documents = adapter.fetch_inbound()
 	except ASPError:
 		frappe.log_error(title="UAE e-invoice: could not fetch inbound documents")
-		return
 
 	for document in documents:
 		try:
@@ -75,13 +75,23 @@ def _pull_inbound():
 		except ASPError:
 			# Not fatal: the next fetch returns it again and receive() recognises it.
 			frappe.log_error(title=f"UAE e-invoice: could not acknowledge {document.reference}")
-		try:
-			process_inbound(log_name)
-			frappe.db.commit()  # nosemgrep
-		except Exception as e:
-			frappe.db.rollback()
-			needs_review(log_name, e)
-			frappe.db.commit()  # nosemgrep
+		_process_stored(log_name)
+
+	# Stored earlier, but the worker stopped before processing: the ASP does not send these again.
+	for log_name in frappe.get_all(
+		LOG, filters={"direction": "Inbound", "status": "Received"}, pluck="name", order_by="creation asc"
+	):
+		_process_stored(log_name)
+
+
+def _process_stored(log_name: str):
+	try:
+		process_inbound(log_name)
+		frappe.db.commit()  # nosemgrep
+	except Exception as e:
+		frappe.db.rollback()
+		needs_review(log_name, e)
+		frappe.db.commit()  # nosemgrep
 
 
 def needs_review(log_name: str, exception: Exception):
@@ -135,7 +145,8 @@ def receive(reference: str, xml: bytes, settings=None) -> str:
 def process_inbound(log_name: str):
 	"""Parse, validate, match and create the draft Purchase Invoice. Safe to rerun
 	(Reprocess) until a draft exists."""
-	log = frappe.get_doc(LOG, log_name)
+	# Locked, so that Reprocess clicked twice, or during a pull, cannot create two drafts.
+	log = frappe.get_doc(LOG, log_name, for_update=True)
 	if log.reference_doctype == "Purchase Invoice" and log.reference_name:
 		return  # already has its draft
 	xml = _read_xml(log)
@@ -187,6 +198,28 @@ def process_inbound(log_name: str):
 		)
 	log.db_set({"reference_doctype": "Purchase Invoice", "reference_name": pi.name})
 	log.set_status("Needs Review" if notes else "Draft Created", review_notes=notes or None)
+
+
+def release_draft(doc, method=None):
+	"""Purchase Invoice on_trash. The log's link would block deleting the draft, which is how
+	a user starts over; the received document stays and can be reprocessed."""
+	for name in frappe.get_all(
+		LOG,
+		filters={
+			"direction": "Inbound",
+			"reference_doctype": "Purchase Invoice",
+			"reference_name": doc.name,
+		},
+		pluck="name",
+	):
+		frappe.get_doc(LOG, name).set_status(
+			"Needs Review",
+			reference_doctype=None,
+			reference_name=None,
+			review_notes=_("Purchase Invoice {0} was deleted. Click Reprocess to create a new draft.").format(
+				doc.name
+			),
+		)
 
 
 def short(value: str) -> str:
@@ -277,7 +310,7 @@ class Matcher:
 
 		for ac in inv.allowances_charges:
 			if not ac.is_charge:
-				pi.discount_amount = flt(pi.discount_amount) + flt(ac.amount)
+				pi.discount_amount = flt(pi.discount_amount) + sign * flt(ac.amount)
 				pi.apply_discount_on = "Net Total"
 			else:
 				self.flag(
@@ -290,6 +323,13 @@ class Matcher:
 
 		matched_templates = [row.item_tax_template for row in pi.items]
 		pi.set_missing_values()
+		if inv.due_date and not is_return:
+			# The supplier's own payment terms would replace the due date on the e-invoice,
+			# again each time the draft is saved.
+			pi.ignore_default_payment_terms_template = 1
+			pi.payment_terms_template = None
+			pi.payment_schedule = []
+			pi.due_date = inv.due_date
 		if pi.taxes_and_charges:
 			pi.set_taxes()
 		pi.calculate_taxes_and_totals()
