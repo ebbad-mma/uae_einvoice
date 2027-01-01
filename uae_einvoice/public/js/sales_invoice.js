@@ -246,7 +246,12 @@ uae_einvoice.deduct_advance = async function (frm) {
 
 // Values are set directly: selecting the item would fetch its price and overwrite the rate.
 uae_einvoice.add_deduction = function (frm, row) {
-	const rate = -flt(row.deduct, 2);
+	// Prices including VAT: the deduction too, so that ERPNext arrives at the amount before VAT.
+	const own_rates = JSON.parse(row.item_tax_rate || "{}");
+	const included = (frm.doc.taxes || [])
+		.filter((tax) => cint(tax.included_in_print_rate))
+		.reduce((sum, tax) => sum + flt(own_rates[tax.account_head] ?? tax.rate), 0);
+	const rate = -flt(flt(row.deduct, 2) * (1 + included / 100), 2);
 	Object.assign(frm.add_child("items"), {
 		item_code: row.item_code,
 		item_name: row.item_name,

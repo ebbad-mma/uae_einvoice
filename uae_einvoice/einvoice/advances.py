@@ -175,8 +175,17 @@ def validate_sales_invoice(doc, method=None):
 				"Additional discounts cannot be combined with an advance deduction. Discount the items instead."
 			)
 		)
-	if any(tax.included_in_print_rate for tax in doc.get("taxes") or []):
-		frappe.throw(_("Advances cannot be deducted on an invoice whose prices include VAT."))
+	# With prices including VAT the deduction is entered with VAT too. Its net amount, which
+	# ERPNext calculates, is what counts here and in the e-invoice.
+	if any(
+		tax.included_in_print_rate and tax.charge_type != "On Net Total" for tax in doc.get("taxes") or []
+	):
+		frappe.throw(
+			_(
+				"An advance can only be deducted on prices including VAT when the VAT row is calculated "
+				"On Net Total."
+			)
+		)
 
 	wanted: dict[tuple, float] = {}
 	for row in doc.items:

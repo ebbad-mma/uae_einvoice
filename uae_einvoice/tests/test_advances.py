@@ -95,6 +95,63 @@ class TestAdvanceInvoicing(AdvanceTestCase):
 		self.assertEqual(ledger[si.items[0].income_account], 10000)
 		self.assertEqual(self.left(adv), 0)
 
+	def inclusive_final(self, lines, *deductions):
+		"""deductions: (advance invoice, VAT category, amount with VAT), as the button enters them."""
+		si = w.make_invoice(w.CUSTOMER_ONBOARDED, lines, submit=False)
+		si.taxes[0].included_in_print_rate = 1
+		for name, category, gross in deductions:
+			si.append(
+				"items",
+				{
+					"item_code": self.config.item,
+					"qty": 1,
+					"rate": -gross,
+					"price_list_rate": 0,
+					"income_account": self.config.account,
+					"item_tax_template": w.TEMPLATE[category],
+					"uae_advance_invoice": name,
+				},
+			)
+		si.save()
+		si.submit()
+		return si
+
+	def test_deduct_from_prices_including_vat(self):
+		adv = self.advance(1000)
+		si = self.inclusive_final([(w.ITEM_SERVICE, 1, 10500)], (adv.name, "S", 1050))
+		inv = build(si)
+		self.assert_valid(inv)
+		self.assertEqual(
+			(inv.totals.line_extension, inv.tax_amount, inv.totals.payable),
+			(D("9000.00"), D("450.00"), D("9450.00")),
+		)
+		self.assertEqual(self.ledger(si)[self.config.account], -1000)
+		self.assertEqual(self.left(adv), 0)
+
+	def test_deduct_from_prices_including_vat_with_odd_cents(self):
+		for net in (33.33, 0.11, 777.77):
+			adv = self.advance(net)
+			si = self.inclusive_final(
+				[(w.ITEM_SERVICE, 3, 433.37), (w.ITEM_GOODS, 7, 11.11)],
+				(adv.name, "S", float(round(D(str(net)) * D("1.05"), 2))),
+			)
+			self.assertEqual(self.left(adv), 0, net)  # nothing left over, not even a cent
+			inv = build(si)
+			self.assert_valid(inv)
+			# ERPNext's total follows the prices with VAT, so net plus VAT can be a cent off.
+			self.assertLessEqual(abs(inv.totals.tax_inclusive - D(str(si.grand_total))), D("0.01"))
+
+	def test_deduct_from_prices_including_vat_with_two_treatments(self):
+		standard, zero = self.advance(200), self.advance(300, category="Z")
+		si = self.inclusive_final(
+			[(w.ITEM_SERVICE, 1, 1050), (Z_ITEM, 1, 1000)], (standard.name, "S", 210), (zero.name, "Z", 300)
+		)
+		inv = build(si)
+		self.assert_valid(inv)
+		self.assertEqual([line.net_amount for line in inv.lines], [D("800.00"), D("700.00")])
+		self.assertEqual((inv.tax_amount, inv.totals.payable), (D("40.00"), D("1540.00")))
+		self.assertEqual((self.left(standard), self.left(zero, "Z")), (0, 0))
+
 	def test_advance_is_shared_between_lines(self):
 		adv = self.advance(3000)
 		inv = build(self.final([(w.ITEM_SERVICE, 1, 6000), (w.ITEM_GOODS, 1, 4000)], (adv.name, 3000)))

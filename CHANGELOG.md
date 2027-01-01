@@ -18,6 +18,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - When A-Cube cannot deliver an e-invoice to the customer's provider, the invoice says so and what to check, while A-Cube keeps trying.
 - Received e-invoices that this site sent itself get the status Own Copy instead of Needs Review.
 - Sandbox check on 2026-12-29: A-Cube accepted 13 invoices covering an advance and its final invoice, taxed and untaxed charges, a Grand Total discount and the transaction types above.
+- **Deduct Advance** also works on invoices whose prices include VAT.
 
 ### Fixed
 - An invoice that was issued as an e-invoice could be cancelled, and one cancelled while queued was still sent. Issued invoices now need a credit note; the others get the status Cancelled and are not sent.

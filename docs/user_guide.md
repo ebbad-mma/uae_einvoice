@@ -352,7 +352,8 @@ In ERPNext the final invoice shows a negative line; it books the full income and
 - An advance can be used in parts, and one invoice can deduct several advances.
 - You cannot deduct more than is left, or use an advance from another customer or in another currency.
 - An advance that was already used cannot be cancelled or credited. Credit the final invoice first.
-- Additional discounts and VAT-inclusive prices cannot be combined with a deduction.
+- On an invoice whose prices include VAT, the negative line includes VAT too. You still enter the amount before VAT.
+- Additional discounts cannot be combined with a deduction.
 - If the exchange rate changed since the advance, the difference stays in Customer Advances and needs a journal entry. The app warns you.
 
 ---
