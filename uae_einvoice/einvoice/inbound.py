@@ -192,6 +192,14 @@ def process_inbound(log_name: str):
 	pi.uae_einvoice_review = notes or None
 	pi.flags.ignore_permissions = True
 	pi.insert()  # draft only; never submitted here
+	if matcher.rounding:
+		pi.add_comment(
+			"Comment",
+			_(
+				"The supplier's prices have more decimals than ERPNext keeps. The Additional Discount includes "
+				"{0} for this, so that the total equals the e-invoice."
+			).format(matcher.rounding),
+		)
 	if notes:
 		pi.add_comment(
 			"Comment", _("Created from e-invoice {0}. Please review:").format(log.name) + "\n" + notes
@@ -247,6 +255,7 @@ class Matcher:
 		self.inv = inv
 		self.settings = settings
 		self.notes: list[str] = []
+		self.rounding = 0.0  # see absorb_price_rounding
 		self.company: str | None = None
 		self.supplier: str | None = None
 
@@ -333,6 +342,7 @@ class Matcher:
 		if pi.taxes_and_charges:
 			pi.set_taxes()
 		pi.calculate_taxes_and_totals()
+		self.absorb_price_rounding(pi, sign)
 		# ERPNext only allows an item the tax templates listed on the item or its group
 		# (validate_item_tax_template) and silently swaps any other for the first allowed one.
 		for row, template, line in zip(pi.items, matched_templates, inv.lines, strict=True):
@@ -523,17 +533,34 @@ class Matcher:
 
 	# Totals ----------------------------------------------------------------------
 
+	def absorb_price_rounding(self, pi, sign: int):
+		"""ERPNext rounds a price (usually to 2 decimals), the supplier need not: 1,000 x 0.4567
+		becomes 460.00. The VAT return and the payment need the supplier's own total, so the
+		difference goes into the discount on the total. Anything larger than rounding can
+		explain is left for compare_totals to report."""
+		totals = self.inv.totals
+		expected = sign * (flt(totals.tax_exclusive) - flt(totals.charge_total))  # charges are not added
+		difference = flt(pi.net_total - expected, 2)
+		half_step = 0.5 / 10 ** pi.items[0].precision("rate")
+		explained = sum(abs(row.qty) * half_step + 0.005 for row in pi.items)
+		if not difference or abs(difference) > explained:
+			return
+		pi.apply_discount_on = "Net Total"
+		pi.discount_amount = flt(pi.discount_amount) + difference
+		pi.calculate_taxes_and_totals()
+		self.rounding = difference
+
 	def compare_totals(self, pi):
 		sign = -1 if pi.is_return else 1
 		expected = flt(self.inv.totals.tax_inclusive) * sign
-		if abs(flt(pi.grand_total) - expected) > TOTAL_TOLERANCE:
+		if flt(abs(flt(pi.grand_total) - expected), 2) > TOTAL_TOLERANCE:
 			self.flag(
 				_("Total with VAT differs: draft {0}, e-invoice {1}. Check taxes and prices.").format(
 					flt(pi.grand_total), expected
 				)
 			)
 		expected_tax = flt(self.inv.tax_amount) * sign
-		if abs(flt(pi.total_taxes_and_charges) - expected_tax) > TOTAL_TOLERANCE:
+		if flt(abs(flt(pi.total_taxes_and_charges) - expected_tax), 2) > TOTAL_TOLERANCE:
 			self.flag(
 				_("VAT differs: draft {0}, e-invoice {1}.").format(
 					flt(pi.total_taxes_and_charges), expected_tax

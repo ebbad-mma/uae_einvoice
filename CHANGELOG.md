@@ -46,6 +46,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The draft of a received e-invoice could not be deleted. After deleting it, **Reprocess** creates a new one.
 - A discount on the total of a received credit note was added instead of subtracted.
 - The due date on a received e-invoice was replaced by the supplier's payment terms in ERPNext.
+- The draft of a received e-invoice could be some fils off when the supplier's prices have more than two decimals or a line has its own discount. The draft now has the supplier's exact total before VAT, and a comment shows the rounding.
 - A received e-invoice with an item name over 140 characters got no draft. Two units with one code, or two tax templates with one VAT category, were flagged for review although the item says which to use.
 - Invoices with a line typed without an Item, and price reductions entered as quantity 0 on a credit note, could not be sent.
 

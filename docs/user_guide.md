@@ -280,6 +280,8 @@ Everything that could not be matched is listed in **E-Invoice Review Notes** on 
 
 The due date is the one on the e-invoice, even if the supplier has other payment terms in ERPNext.
 
+ERPNext usually keeps two decimals in a price, while suppliers may use more. The rounding then goes into the draft's **Additional Discount**, so that the total before VAT equals the e-invoice; a comment on the draft shows the amount.
+
 To start over, delete the draft and click **Reprocess** on the log: a new draft is made from the same e-invoice.
 
 To compare a draft with what the supplier actually sent, use **Print received e-invoice** on the draft.

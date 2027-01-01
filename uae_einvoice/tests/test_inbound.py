@@ -315,6 +315,26 @@ class TestInbound(TestCase):
 			self.assertEqual(log.status, "Draft Created", log.review_notes)
 			self.assertEqual((pi.due_date, pi.payment_schedule[0].due_date), (inv.due_date, inv.due_date))
 
+	def test_prices_with_more_decimals_than_erpnext_keeps(self):
+		for type_code, sign in (("380", 1), ("381", -1)):
+			inv = document(
+				[line(w.SUPPLIER_PART_NO, "Screws", 1000, "0.4567"), line(w.SUPPLIER_PART_NO, "Nuts", 3, 20)],
+				type_code=type_code,
+			)
+			for ln in inv.lines:
+				ln.net_amount = ln.net_amount.quantize(D("0.01"))
+			_, pi = self.receive(inv, must_be_valid=False)
+			self.assertEqual((pi.net_total, pi.total_taxes_and_charges), (516.7 * sign, 25.84 * sign))
+			self.assertEqual(pi.discount_amount, 3.3 * sign)
+			self.assertNotIn("differs", pi.uae_einvoice_review or "")
+
+	def test_wrong_total_is_still_reported(self):
+		inv = document([line(w.SUPPLIER_PART_NO, "Goods", 2, 100)])
+		inv.totals.tax_exclusive, inv.totals.tax_inclusive = D(150), D(160)
+		log, pi = self.receive(inv, must_be_valid=False)
+		self.assertEqual((log.status, pi.discount_amount), ("Needs Review", 0))
+		self.assertIn("Total with VAT differs", log.review_notes)
+
 	def test_long_item_name(self):
 		inv = document([line(w.SUPPLIER_PART_NO, "Very long name " * 15, 1, 100)])
 		log, pi = self.receive(inv)
