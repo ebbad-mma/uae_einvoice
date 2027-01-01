@@ -135,11 +135,19 @@ class TestAdvanceInvoicing(AdvanceTestCase):
 				[(w.ITEM_SERVICE, 3, 433.37), (w.ITEM_GOODS, 7, 11.11)],
 				(adv.name, "S", float(round(D(str(net)) * D("1.05"), 2))),
 			)
-			self.assertEqual(self.left(adv), 0, net)  # nothing left over, not even a cent
+			self.assertLessEqual(abs(self.left(adv)), 0.01, net)  # newer ERPNext carries a cent
 			inv = build(si)
 			self.assert_valid(inv)
 			# ERPNext's total follows the prices with VAT, so net plus VAT can be a cent off.
 			self.assertLessEqual(abs(inv.totals.tax_inclusive - D(str(si.grand_total))), D("0.01"))
+
+	def test_one_cent_of_rounding_is_allowed_but_no_more(self):
+		adv = self.advance(33.33)
+		with self.assertRaisesRegex(frappe.ValidationError, "left to deduct"):
+			self.inclusive_final([(w.ITEM_SERVICE, 1, 1050)], (adv.name, "S", 35.05))
+		self.inclusive_final([(w.ITEM_SERVICE, 1, 1050)], (adv.name, "S", 35.01))  # 33.34
+		still_open = advances.get_open_advances(w.COMPANY, w.CUSTOMER_ONBOARDED, "AED")
+		self.assertNotIn(adv.name, [row["advance_invoice"] for row in still_open])
 
 	def test_deduct_from_prices_including_vat_with_two_treatments(self):
 		standard, zero = self.advance(200), self.advance(300, category="Z")

@@ -24,7 +24,9 @@ ADVANCE_ITEM = "Advance Payment"
 ADVANCE_ACCOUNT = "Customer Advances"
 # Reverse charge has no VAT to invoice in advance the same way; it is not supported yet.
 ADVANCE_CATEGORIES = ("S", "Z", "E", "O")
-TOLERANCE = 0.005
+# One cent: with prices including VAT, ERPNext carries the rounding of one line to the next, so
+# the net amount of a deduction can be a cent more or less than what was entered.
+TOLERANCE = 0.014
 
 
 def company_config(company: str):
