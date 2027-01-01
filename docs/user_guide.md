@@ -208,7 +208,7 @@ Finally tick **Enabled** and save. From now on, submitting a Sales Invoice of an
 
 ## 7. Sending e-invoices
 
-Submit the Sales Invoice as usual. Submission is never delayed or blocked by e-invoicing: the e-invoice is prepared and sent in the background a moment later. A banner at the top of the invoice shows its progress, and updates by itself.
+Submit the Sales Invoice as usual. When you click Submit, the app first checks the e-invoice. If it would fail, it lists what is wrong and you choose: **Go Back** to fix it, or **Submit Anyway**. This matters because most fields are locked after submitting. Nothing is blocked; the e-invoice is then prepared and sent in the background a moment later. A banner at the top of the invoice shows its progress, and updates by itself.
 
 | Status | Meaning | What to do |
 |---|---|---|
@@ -391,6 +391,8 @@ Tick these on the invoice's **UAE E-Invoice** tab. A credit note takes them from
 ## 15. Check that you are ready
 
 Open the report **UAE E-Invoice Readiness** before you go live, and again after adding many customers or items. It lists what is missing on your company, customers, units, items and VAT templates, with a link to each record. It also tries your most recent invoices against the UAE rules **without sending them**, so you see what would be refused.
+
+Work until nothing is left under **Must Fix**. A submitted invoice cannot be corrected, so problems found only on older invoices are listed under **Check**: make a new invoice and run the report again to see whether the setup is right now.
 
 ---
 

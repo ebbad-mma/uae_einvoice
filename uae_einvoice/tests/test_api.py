@@ -3,6 +3,7 @@
 import frappe
 
 from uae_einvoice.einvoice import api, jobs
+from uae_einvoice.tests import world as w
 from uae_einvoice.tests.test_jobs import JobsTestCase
 
 ACCOUNTS_USER = "uae-accounts-user@example.com"
@@ -47,6 +48,20 @@ class TestApi(JobsTestCase):
 		self.run_job(si)
 		self.assertEqual(self.log_of(si).status, "Submitted")
 		self.assertIn(si.uae_einvoice_uuid, self.log_of(si).asp_reference)
+
+	def test_check_before_submit(self):
+		si = w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_SERVICE, 1, 100)])
+		cn = w.make_return(si, reason=None, submit=False)
+		logs = frappe.db.count("UAE E-Invoice Log")
+		self.assertEqual(api.check_before_submit(cn.name), ["Select a Credit Note Reason."])
+		cn.uae_credit_reason = "DL8.61.1.D"
+		cn.save()
+		self.assertEqual(api.check_before_submit(cn.name), [])
+		self.assertEqual(frappe.db.count("UAE E-Invoice Log"), logs)
+		self.assertEqual(api.check_before_submit(si.name), [])  # already submitted
+		cn.db_set("uae_credit_reason", None)
+		self.configure(enabled=0)
+		self.assertEqual(api.check_before_submit(cn.name), [])
 
 	def test_resend_refused_when_in_flight_or_accepted(self):
 		si = self.submit()

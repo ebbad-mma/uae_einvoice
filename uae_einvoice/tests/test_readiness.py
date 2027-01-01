@@ -57,6 +57,16 @@ class TestReadiness(get_test_case_class()):
 		self.assertEqual(frappe.db.count("UAE E-Invoice Log"), logs)
 		self.assertIsNone(frappe.db.get_value("Sales Invoice", si.name, "uae_einvoice_uuid"))
 
+	def test_old_invoices_do_not_block_for_ever(self):
+		"""A submitted invoice cannot be corrected: once a newer one is right, it is only a hint."""
+		old = [w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_RCM_NO_GTIN, 1, 100)]) for _ in range(2)]
+		trial = [f for f in readiness.check(w.COMPANY, invoices=2) if f["record"] == old[1].name]
+		self.assertEqual([f["severity"] for f in trial], ["Must Fix"])
+		self.assertIn("in 1 more", trial[0]["problem"])  # one line, not one per invoice
+		w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_SERVICE, 1, 100)])
+		trial = [f for f in readiness.check(w.COMPANY, invoices=2) if f["record"] == old[1].name]
+		self.assertEqual([f["severity"] for f in trial], ["Check"])
+
 	def test_company_problems(self):
 		frappe.db.set_value("Company", w.COMPANY, "uae_legal_reg_id", None)
 		frappe.clear_document_cache("Company", w.COMPANY)

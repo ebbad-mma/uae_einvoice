@@ -18,6 +18,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - When A-Cube cannot deliver an e-invoice to the customer's provider, the invoice says so and what to check, while A-Cube keeps trying.
 - Received e-invoices that this site sent itself get the status Own Copy instead of Needs Review.
 - Sandbox check on 2026-12-29: A-Cube accepted 13 invoices covering an advance and its final invoice, taxed and untaxed charges, a Grand Total discount and the transaction types above.
+- When a Sales Invoice is submitted on screen, the e-invoice is checked first. Problems are listed while they can still be fixed; the user can go back or submit anyway.
+- The readiness report can reach zero: problems found only on older invoices, which cannot be corrected, are hints. The same problem on several invoices is one line.
+- A missing VAT category no longer causes two more, misleading errors.
+- In **Deduct Advance**, ticking rows deducts only those; the ticks did nothing before.
 - **Deduct Advance** also works on invoices whose prices include VAT.
 
 ### Fixed

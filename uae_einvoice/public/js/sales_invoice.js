@@ -48,6 +48,50 @@ frappe.ui.form.on("Sales Invoice", {
 		}
 	},
 
+	// Most fields are locked after submitting, so problems are shown while they can be fixed.
+	// The user decides: e-invoicing never blocks a submission.
+	async before_submit(frm) {
+		let problems = [];
+		try {
+			const r = await frappe.call({
+				method: `${uae_einvoice.API}.check_before_submit`,
+				args: { sales_invoice: frm.doc.name },
+				freeze: true,
+				freeze_message: __("Checking the e-invoice..."),
+			});
+			problems = r.message || [];
+		} catch (e) {
+			return;
+		}
+		if (!problems.length) return;
+		const list = problems.map((p) => `<li>${frappe.utils.escape_html(p)}</li>`).join("");
+		await new Promise((resolve) => {
+			let submit = false;
+			const dialog = new frappe.ui.Dialog({
+				title: __("The e-invoice would fail"),
+				indicator: "orange",
+				fields: [
+					{
+						fieldtype: "HTML",
+						options: `<p>${__("Fix this first. After submitting, you would have to cancel and amend the invoice to change it.")}</p><ul>${list}</ul>`,
+					},
+				],
+				primary_action_label: __("Go Back"),
+				primary_action: () => dialog.hide(),
+				secondary_action_label: __("Submit Anyway"),
+				secondary_action: () => {
+					submit = true;
+					dialog.hide();
+				},
+			});
+			dialog.onhide = () => {
+				if (!submit) frappe.validated = false;
+				resolve();
+			};
+			dialog.show();
+		});
+	},
+
 	refresh(frm) {
 		if (frm.doc.docstatus === 0 && !frm.doc.is_return) {
 			frm.add_custom_button(__("Deduct Advance"), () => uae_einvoice.deduct_advance(frm), __("Get Items From"));
@@ -86,6 +130,11 @@ uae_einvoice.render = function (frm, info) {
 		const note = info.status === "Submitted" ? info.asp_status_message : problem && info.error_message;
 		if (note) {
 			html += `<div class="text-muted small" style="white-space: pre-wrap; margin-top: 4px">${frappe.utils.escape_html(note)}</div>`;
+		}
+		if (info.can_resend) {
+			html += `<div class="text-muted small" style="margin-top: 4px">${__(
+				"After correcting the setup or a master record, click Resend. To change the invoice itself, cancel and amend it."
+			)}</div>`;
 		}
 		frm.layout.wrapper.find(".uae-einvoice-headline").closest(".form-message").remove();
 		frm.dashboard.set_headline_alert(html);
@@ -207,7 +256,7 @@ uae_einvoice.deduct_advance = async function (frm) {
 				fieldname: "help",
 				fieldtype: "HTML",
 				options: `<p class="text-muted">${__(
-					"Amounts are before VAT. An advance can only be deducted from items with the same VAT treatment."
+					"Amounts are before VAT. An advance can only be deducted from items with the same VAT treatment. Tick rows to deduct only those; without a tick, all are deducted."
 				)}</p>`,
 			},
 			{
@@ -228,7 +277,10 @@ uae_einvoice.deduct_advance = async function (frm) {
 		],
 		primary_action_label: __("Deduct"),
 		primary_action() {
-			const chosen = dialog.fields_dict.advances.df.data.filter((row) => flt(row.deduct) > 0);
+			// Rows need no tick, but when some are ticked only those are meant.
+			const rows = dialog.fields_dict.advances.df.data;
+			const ticked = rows.filter((row) => row.__checked);
+			const chosen = (ticked.length ? ticked : rows).filter((row) => flt(row.deduct) > 0);
 			const wrong = chosen.find((row) => flt(row.deduct, 2) > flt(row.available, 2));
 			if (wrong) {
 				frappe.msgprint(__("Only {0} is left on {1}.", [format_number(wrong.available), wrong.advance_invoice]));

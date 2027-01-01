@@ -72,7 +72,7 @@ def check_company(company, settings, findings):
 		add(_("Set the Licence Issuing Authority."))
 	addresses = _addresses("Company", [company]).get(company)
 	if not addresses:
-		add(_("Has no address."))
+		add(_("Has no address. Add one on the Company and select its Emirate."))
 	else:
 		for problem in _address_problems(addresses[0]):
 			add(problem, "Address", addresses[0].name)
@@ -150,7 +150,7 @@ def check_customers(company, since, findings):
 	for customer in customers:
 		own = addresses.get(customer.name)
 		if not own:
-			findings.add(BLOCKING, area, "Customer", customer.name, _("Has no address."))
+			findings.add(BLOCKING, area, "Customer", customer.name, _("Has no address. Add one on the Customer."))
 			continue
 		for problem in _address_problems(own[0]):
 			findings.add(BLOCKING, area, "Address", own[0].name, problem)
@@ -221,7 +221,10 @@ def check_items(company, since, findings):
 
 
 def try_recent_invoices(company, settings, limit, findings):
-	"""Build and validate the latest invoices in memory. Nothing is saved or sent."""
+	"""Build and validate the latest invoices in memory. Nothing is saved or sent.
+
+	A submitted invoice cannot be corrected, so one from before the setup was finished would
+	stay on the list for good. Only the latest invoice shows how the setup works now."""
 	if limit <= 0 or not settings.get_company_row(company):
 		return
 	names = frappe.get_all(
@@ -232,26 +235,25 @@ def try_recent_invoices(company, settings, limit, findings):
 		limit=limit,
 	)
 	area, passed = _("Trial run"), 0
+	found: dict[str, list[str]] = {}
+	latest = None
 	for name in names:
-		si = frappe.get_doc("Sales Invoice", name)
-		si.uae_einvoice_uuid = si.uae_einvoice_uuid or str(uuid.uuid4())
 		try:
-			report = validate(to_xml(mapping.build(si, settings)))
-			problems = [f"{f.rule_id}: {f.message}" for f in report.errors]
+			problems = invoice_problems(frappe.get_doc("Sales Invoice", name), settings)
 		except mapping.NotApplicable:
 			continue
-		except frappe.ValidationError as e:
-			problems = [strip_html_tags(p) for p in re.findall(r"<li>(.*?)</li>", str(e), re.S)] or [
-				strip_html_tags(str(e))
-			]
-		except Exception as e:
-			problems = [_("Unexpected error: {0}").format(f"{type(e).__name__}: {e}")]
-		frappe.clear_messages()
+		latest = latest or name
 		if problems:
-			for problem in problems:
-				findings.add(BLOCKING, area, "Sales Invoice", name, problem)
+			for problem in dict.fromkeys(problems):
+				found.setdefault(problem, []).append(name)
 		else:
 			passed += 1
+	for problem, invoices in found.items():
+		if len(invoices) > 1:
+			problem += " " + _("(The same in {0} more invoices.)").format(len(invoices) - 1)
+		if invoices[0] != latest:
+			problem = _("Older invoice, newer ones may already be right:") + " " + problem
+		findings.add(BLOCKING if invoices[0] == latest else WARNING, area, "Sales Invoice", invoices[0], problem)
 	if passed:
 		findings.add(
 			"OK",
@@ -260,6 +262,24 @@ def try_recent_invoices(company, settings, limit, findings):
 			"",
 			_("{0} of the last {1} invoices would be valid e-invoices.").format(passed, len(names)),
 		)
+
+
+def invoice_problems(si, settings) -> list[str]:
+	"""Why this invoice would be refused as an e-invoice. Built in memory only."""
+	si.uae_einvoice_uuid = si.uae_einvoice_uuid or str(uuid.uuid4())
+	try:
+		report = validate(to_xml(mapping.build(si, settings)))
+		problems = [f"{f.rule_id}: {f.message}" for f in report.errors]
+	except mapping.NotApplicable:
+		raise
+	except frappe.ValidationError as e:
+		problems = [strip_html_tags(p) for p in re.findall(r"<li>(.*?)</li>", str(e), re.S)] or [
+			strip_html_tags(str(e))
+		]
+	except Exception as e:
+		problems = [_("Unexpected error: {0}").format(f"{type(e).__name__}: {e}")]
+	frappe.clear_messages()
+	return problems
 
 
 def _addresses(doctype: str, names: list[str]) -> dict[str, list]:

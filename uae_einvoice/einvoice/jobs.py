@@ -111,8 +111,9 @@ def _uuid_taken(doc) -> bool:
 
 def reset_amended(doc, method=None):
 	"""Sales Invoice before_insert. Amending copies every field, also the no_copy ones, but the
-	amended invoice is a new document: it needs its own UUID, log and status."""
-	if doc.get("amended_from"):
+	amended invoice is a new document: it needs its own UUID, log and status. So does a copy
+	made by a script with frappe.copy_doc, which keeps them as well."""
+	if doc.get("amended_from") or doc.get("uae_einvoice_log"):
 		for field in OUTCOME_FIELDS:
 			doc.set(field, None)
 

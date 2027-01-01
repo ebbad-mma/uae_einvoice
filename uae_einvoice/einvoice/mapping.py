@@ -519,7 +519,8 @@ class Mapper:
 					"Row {0} ({1}): no UAE VAT category. Set it on the Item Tax Template or the taxes template."
 				).format(row.idx, row.item_code or row.item_name)
 			)
-			code = "S"
+			# Nothing to compare the VAT with: more errors about this line would only confuse.
+			return TaxCategory("S", UAE_STANDARD_RATE)
 		percent = {"S": UAE_STANDARD_RATE, "AE": UAE_STANDARD_RATE, "Z": Decimal(0)}.get(code)
 		category = TaxCategory(code, percent)
 		self.check_line_vat(row, code)
@@ -793,7 +794,7 @@ class Mapper:
 				max(subtotals, key=lambda st: st.taxable_amount).tax_amount += difference
 
 		for st in subtotals:
-			if st.category.code in ("S",):
+			if st.category.code == "S" and not self.errors:  # else the cause was already named
 				expected = money(st.taxable_amount * st.category.percent / 100)
 				if abs(expected - st.tax_amount) > SUBTOTAL_TOLERANCE:
 					self.error(

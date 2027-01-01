@@ -105,6 +105,15 @@ class TestTaxInvoices(MappingTestCase):
 		self.assertEqual((inv.lines[0].name, inv.lines[0].seller_item_id), ("Consulting", None))
 		self.assertEqual((inv.lines[0].net_amount, inv.tax_amount), (D("100.00"), D("10.00")))
 
+	def test_missing_vat_category_is_one_error(self):
+		"""Not followed by errors about a wrong rate and tax rounding, which are its result."""
+		si = w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_SERVICE, 1, 100)], submit=False)
+		si.taxes, si.taxes_and_charges, si.items[0].item_tax_template = [], None, None
+		with self.assertRaises(MappingError) as ctx:
+			build(si)
+		self.assertEqual(str(ctx.exception).count("<li>"), 1, str(ctx.exception))
+		self.assertIn("no UAE VAT category", str(ctx.exception))
+
 	def test_price_reduction_with_quantity_zero(self):
 		original = w.make_invoice(w.CUSTOMER_ONBOARDED, [(w.ITEM_SERVICE, 2, 100)])
 		cn = w.make_return(original, submit=False)

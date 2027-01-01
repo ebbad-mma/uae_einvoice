@@ -42,6 +42,14 @@ class TestCancel(JobsTestCase):
 
 
 class TestAmend(JobsTestCase):
+	def test_copied_invoice_is_a_new_document(self):
+		si = self.submit()
+		self.run_job(si)
+		copy = frappe.copy_doc(frappe.get_doc("Sales Invoice", si.name))
+		copy.docstatus = 0  # Frappe does this itself, except in tests
+		copy.insert()
+		self.assertFalse(copy.uae_einvoice_log or copy.uae_einvoice_uuid or copy.uae_einvoice_status)
+
 	def test_amended_invoice_is_a_new_document(self):
 		si = self.submit()
 		self.run_job(si)

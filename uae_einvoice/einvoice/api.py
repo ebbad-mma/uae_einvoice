@@ -87,6 +87,22 @@ def get_status(sales_invoice: str) -> dict:
 
 
 @frappe.whitelist(methods=["POST"])
+def check_before_submit(sales_invoice: str) -> list[str]:
+	"""What would make this draft fail as an e-invoice. After submitting, most fields are
+	locked, so the form asks this first. Saves and sends nothing."""
+	from uae_einvoice.einvoice.mapping import NotApplicable
+	from uae_einvoice.einvoice.readiness import invoice_problems
+
+	si = _invoice(sales_invoice)
+	if si.docstatus != 0 or not jobs.is_applicable(si):
+		return []
+	try:
+		return invoice_problems(si, frappe.get_cached_doc(jobs.SETTINGS))
+	except NotApplicable:
+		return []
+
+
+@frappe.whitelist(methods=["POST"])
 def resend(sales_invoice: str) -> str:
 	"""Queue a failed or rejected e-invoice again (or send one that was never queued).
 	The UUID is kept (decision Q-2), so the ASP can recognise the resubmission."""
